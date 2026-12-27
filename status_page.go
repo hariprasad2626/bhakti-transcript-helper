@@ -90,7 +90,9 @@ const statusPageHTML = `<!doctype html>
              'video-unavailable → sign in to YouTube in Chrome, Edge or\n' +
              'Firefox on this computer, then run this test again (the\n' +
              'helper uses that sign-in only when YouTube asks for it).\n' +
-             'fetch-failed → run this test again; if it persists, restart the helper.\n\n' +
+             'fetch-failed → run this test again; if it persists, restart the helper.\n' +
+             'rate-limited → YouTube is briefly throttling caption downloads from this\n' +
+             'connection (HTTP 429) — wait a minute, then run the test again.\n\n' +
              'Every test is also logged in the helper\u2019s black window with\n' +
              'the exact outcome — that line tells us what really happened.')
       }

@@ -101,6 +101,36 @@ func TestClassifyYtDlpError(t *testing.T) {
         if reason != "fetch-failed" {
                 t.Errorf("generic reason wrong: %s", reason)
         }
+        reason, _ = classifyYtDlpError(nil, "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests")
+        if reason != "rate-limited" {
+                t.Errorf("429 must map to rate-limited, got: %s", reason)
+        }
+}
+
+// v1.0.2: the language plans. The first attempt must ask ONLY for the
+// ORIGINAL auto-caption tracks (never the machine-translated ones that
+// 429 and abort yt-dlp), and the fallbacks must be SEPARATE single-language
+// requests so one language's refusal cannot poison the other.
+func TestSubLangsPlans(t *testing.T) {
+        if len(subLangsPlans) < 2 {
+                t.Fatal("expected an original-track plan plus fallbacks")
+        }
+        first := strings.Join(subLangsPlans[0], ",")
+        if first != "en-orig,hi-orig" {
+                t.Errorf("first plan must be the -orig tracks only, got %q", first)
+        }
+        for i, plan := range subLangsPlans {
+                joined := strings.Join(plan, ",")
+                if strings.Contains(joined, ".*") && strings.Contains(joined, ",") {
+                        t.Errorf("plan %d mixes wildcard languages (%q) — one 429 would abort the other", i, joined)
+                }
+        }
+        if strings.Join(subLangsPlans[len(subLangsPlans)-1], ",") != "hi.*" {
+                t.Errorf("last fallback must be hi.*, got %v", subLangsPlans[len(subLangsPlans)-1])
+        }
+        if !youtubeIDRe.MatchString(selfTestVideo) {
+                t.Errorf("self-test video id is invalid: %q", selfTestVideo)
+        }
 }
 
 // The bot-check wall (the Phase-72 cloud-IP wall) triggers the

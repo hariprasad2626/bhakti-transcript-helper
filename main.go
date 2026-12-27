@@ -52,10 +52,10 @@ import (
 
 const (
         appName     = "bhakti-transcript-helper"
-        appVersion  = "1.0.1"
+        appVersion  = "1.0.2"
         defaultPort = 8765
 
-        fetchTimeout    = 45 * time.Second
+        fetchTimeout    = 42 * time.Second
         downloadTimeout = 10 * time.Minute
         cacheMaxVideos  = 20
         cacheTTL        = 6 * time.Hour
@@ -301,15 +301,13 @@ func pickSubtitleFile(files []string) (string, string) {
         return pick, lang
 }
 
-// runYtDlp runs one caption fetch into dir. extraArgs allow the
-// cookie-fallback attempt. Returns yt-dlp's stderr and run error.
-func runYtDlp(dir, url string, extraArgs ...string) (string, error) {
-        ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
-        defer cancel()
+// runYtDlp runs one caption fetch into dir under ctx. extraArgs allow
+// the cookie-fallback attempt. Returns yt-dlp's stderr and run error.
+func runYtDlp(ctx context.Context, dir, url string, subLangs []string, extraArgs ...string) (string, error) {
         args := append([]string{
                 "--skip-download",
                 "--write-auto-subs",
-                "--sub-langs", "en.*,hi.*",
+                "--sub-langs", strings.Join(subLangs, ","),
                 "--sub-format", "json3",
                 "--no-playlist",
                 "--no-warnings",
@@ -321,6 +319,54 @@ func runYtDlp(dir, url string, extraArgs ...string) (string, error) {
         cmd.Stderr = stderr
         err := cmd.Run()
         return stderr.String(), err
+}
+
+// subLangsPlans — the caption-language requests, in order (v1.0.2).
+//
+// The v1.0.1 single request "en.*,hi.*" asked YouTube for EVERY English
+// and Hindi auto-caption track at once. Auto-TRANSLATED tracks are
+// rate-limited hard (HTTP 429) even on a clean home IP, and yt-dlp
+// aborts the whole download when any requested track fails — a Hindi
+// lecture with perfect hi-orig captions still answered "fetch-failed"
+// because the en machine-translation 429'd (live-caught 2026-12-27 on
+// the self-test video xUqsf6YQkgc). So:
+//
+//   1. "en-orig,hi-orig" — the ORIGINAL spoken-language auto track only
+//      (YouTube marks it -orig). This is what we actually want, and it
+//      is never a translation. One request, one track.
+//   2. "en.*" — videos captioned in English without an -orig label.
+//   3. "hi.*" — the same for Hindi.
+//
+// Each plan is a separate yt-dlp run, so one language's refusal can
+// never poison another's answer. The whole fetch shares ONE 42s budget
+// (below the website's 45s client timeout).
+var subLangsPlans = [][]string{
+        {"en-orig", "hi-orig"},
+        {"en.*"},
+        {"hi.*"},
+}
+
+// trySubLangsPlans runs the plans in order until one produces caption
+// files. Stops early on the bot-check wall (the cookie fallback's job).
+// Returns the last stderr/error, the files found, and whether the last
+// attempt was the bot check.
+func trySubLangsPlans(ctx context.Context, dir, url string, extraArgs ...string) (string, error, []string, bool) {
+        var stderr string
+        var runErr error
+        for _, langs := range subLangsPlans {
+                if ctx.Err() != nil {
+                        return stderr, runErr, nil, false
+                }
+                stderr, runErr = runYtDlp(ctx, dir, url, langs, extraArgs...)
+                matches, _ := filepath.Glob(filepath.Join(dir, "*.json3"))
+                if len(matches) > 0 {
+                        return stderr, runErr, matches, false
+                }
+                if botChecked(stderr) {
+                        return stderr, runErr, nil, true
+                }
+        }
+        return stderr, runErr, nil, false
 }
 
 // botChecked — YouTube's "Sign in to confirm you're not a bot" wall. On a
@@ -350,34 +396,46 @@ func fetchTranscript(id string) (transcript, string, error) {
         defer os.RemoveAll(dir)
 
         url := "https://www.youtube.com/watch?v=" + id
-        stderrText, runErr := runYtDlp(dir, url)
+        // One budget for the whole fetch (all language plans + any
+        // browser-cookie fallback), comfortably inside the website's
+        // 45s client timeout.
+        ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+        defer cancel()
+
+        stderrText, runErr, matches, bot := trySubLangsPlans(ctx, dir, url)
         firstStderr := stderrText
-        matches, _ := filepath.Glob(filepath.Join(dir, "*.json3"))
+        firstBot := bot
 
         // The cookie fallback: only when the plain attempt hit YouTube's bot
         // check, try the volunteer's signed-in browsers (cookies are read
         // LOCALLY by yt-dlp and never leave this computer). Stops at the
         // first browser that answers captions.
-        if runErr != nil && len(matches) == 0 && botChecked(stderrText) {
+        if len(matches) == 0 && bot {
                 for _, browser := range []string{"chrome", "edge", "firefox"} {
-                        stderrText, runErr = runYtDlp(dir, url, "--cookies-from-browser", browser)
-                        matches, _ = filepath.Glob(filepath.Join(dir, "*.json3"))
+                        if ctx.Err() != nil {
+                                break
+                        }
+                        stderrText, runErr, matches, _ = trySubLangsPlans(ctx, dir, url, "--cookies-from-browser", browser)
                         if len(matches) > 0 {
                                 break
                         }
                 }
         }
 
-        if runErr != nil || len(matches) == 0 {
+        if len(matches) == 0 {
                 // Classify from the ROOT cause: when the plain attempt hit the
                 // bot check and every browser fallback also failed, the wall is
                 // still the bot check (a missing browser cookie store is just
-                // the fallback's own noise).
+                // the fallback's own noise). A budget that ran out mid-fallback
+                // is a timeout, not whatever the last partial error said.
                 useStderr := stderrText
-                if botChecked(firstStderr) {
+                if firstBot {
                         useStderr = firstStderr
                 }
                 reason, detail := classifyYtDlpError(runErr, useStderr)
+                if ctx.Err() == context.DeadlineExceeded {
+                        reason, detail = "timeout", "yt-dlp took too long"
+                }
                 return transcript{}, reason, errors.New(detail)
         }
 
@@ -408,6 +466,8 @@ func classifyYtDlpError(err error, stderr string) (string, string) {
         switch {
         case strings.Contains(low, "no subtitles"), strings.Contains(low, "no automatic captions"):
                 return "no-captions", detail
+        case strings.Contains(low, "429"), strings.Contains(low, "too many requests"):
+                return "rate-limited", detail
         case botChecked(stderr), strings.Contains(low, "private video"), strings.Contains(low, "video unavailable"), strings.Contains(low, "does not exist"):
                 return "video-unavailable", detail
         case strings.Contains(low, "requested format is not available"):

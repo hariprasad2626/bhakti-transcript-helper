@@ -32,6 +32,10 @@ Notes:
   sign in to YouTube in Chrome, Edge or Firefox on that computer, then run
   the test again. The helper uses that sign-in **only** when YouTube asks
   for it, and the cookies never leave the computer.
+- If the self-test says `rate-limited` (HTTP 429): YouTube is briefly
+  throttling caption downloads from that connection — wait a minute and
+  run the test again. The helper already avoids the translated tracks
+  that trigger most of these limits.
 - Every fetch — self-test or website request — is logged as one line in
   the helper's console window (e.g. `[fetch] xUqsf6YQkgc -> ok · 412 cues
   · en · 2.8s`). When something misbehaves, that line is the report.
@@ -40,6 +44,18 @@ Notes:
 
 ## Changelog
 
+- **1.0.2** — caption-language fix found on a real home connection:
+  v1.0.1 asked YouTube for **all** English and Hindi auto-captions in
+  one yt-dlp run. Machine-translated tracks are rate-limited (HTTP 429)
+  even on a clean home IP, and one refused track aborted the whole
+  download, so a Hindi lecture with perfect `hi-orig` captions still
+  answered `fetch-failed`. Now the helper asks for the **original
+  spoken-language track only** first (`en-orig`, `hi-orig`), then falls
+  back to single-language `en.*` and `hi.*` requests in separate runs.
+  The self-test video (`xUqsf6YQkgc`, Hindi) now fetches `hi-orig` in
+  ~8s; English lectures fetch `en-orig` in ~12s. HTTP 429 is reported
+  as `rate-limited` with clear advice. Whole fetch shares one 42s
+  budget (inside the website's 45s timeout).
 - **1.0.1** — fixed the self-test page: v1.0.0 answered its OWN page's
   test POST with a CORS refusal (browsers attach an `Origin` header even
   to same-origin POSTs, but not to GETs — so `/health` worked while the
@@ -81,7 +97,7 @@ POST /transcript {"youtube_id":"…" }
                  → {"ok":true,"cues":[{"start":12.34,"dur":2.1,"text":"…"}],
                     "language":"en","cached":false,"elapsed_s":3.2}
                    …or {"ok":false,"reason":"no-captions"|"video-unavailable"|
-                    "fetch-failed"|"timeout"|"bad-id"}
+                    "fetch-failed"|"rate-limited"|"timeout"|"bad-id"}
 ```
 
 ## License
