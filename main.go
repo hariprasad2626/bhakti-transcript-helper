@@ -53,7 +53,7 @@ import (
 
 const (
         appName     = "bhakti-transcript-helper"
-        appVersion  = "1.0.4"
+        appVersion  = "1.0.5"
         defaultPort = 8765
 
         fetchTimeout    = 42 * time.Second
@@ -67,9 +67,11 @@ const (
 const ytDlpLatestWin = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 const ytDlpLatestUnix = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 
-// Where the helper sends the volunteer's browser on start (v1.0.4): the
-// tagging site's one-time connect panel. Clicking "Allow & connect helper"
-// there lets the browser raise the Local Network Access Allow prompt.
+// Where the helper sends the volunteer on start (v1.0.4): the tagging
+// site's one-time connect panel. Clicking "Allow & connect helper" there
+// lets the browser raise the Local Network Access Allow prompt. Opened in
+// the volunteer's installed "Bhakti Grantha Sevā" app when there is one
+// (v1.0.5, see pwa.go), otherwise in the default browser.
 const connectSiteURL = "https://bhaktigranthaseva.vercel.app/#connect-helper"
 
 // The permanent download link for a new computer (latest release asset).
@@ -693,20 +695,23 @@ func main() {
         fmt.Printf(" yt-dlp        : %s (%s)\n", ytDlpVersion(), ytDlpPath())
         fmt.Println("")
         fmt.Println(" The tagging site connects to this helper with one click —")
-        fmt.Println(" the browser opened the site's connect page for you:")
-        fmt.Println(" press 'Allow & connect helper' and choose Allow once.")
+        fmt.Println(" the helper opened the site's connect page for you (in your")
+        fmt.Println(" installed Bhakti Grantha Sevā app if you have one, otherwise")
+        fmt.Println(" in your browser): press 'Allow & connect helper' and choose")
+        fmt.Println(" Allow once.")
         fmt.Println(" Close this window when you are done; everything it fetched is")
         fmt.Println(" discarded on exit.")
         fmt.Println("")
         fmt.Printf(" Serving on http://%s (this computer only)\n", addr)
 
-        // v1.0.4 — open the site's connect panel in the volunteer's default
-        // browser (one-time: the site remembers the permission afterwards).
-        // Launched after the listener is up; -no-browser disables it (scripts).
+        // v1.0.4/1.0.5 — open the site's connect panel for the volunteer:
+        // in their installed "Bhakti Grantha Sevā" app window when there is
+        // one (v1.0.5), else their default browser. Launched after the
+        // listener is up; -no-browser disables it (scripts).
         if !*noBrowser {
                 go func() {
                         time.Sleep(350 * time.Millisecond)
-                        _ = openBrowser(connectSiteURL)
+                        _ = openSite(connectSiteURL)
                 }()
         }
         if err := http.Serve(ln, mux); err != nil {

@@ -22,7 +22,9 @@ usual AI-polished versions of the member's own statement.
    download button.
 2. Double-click it. The first run downloads the official **yt-dlp**
    (~17 MB) next to itself. When it is ready it **opens the tagging site's
-   connect page in your default browser automatically** — keep the black
+   connect page for you automatically** — in your installed **Bhakti Grantha
+   Sevā** app window if you have it (install the site as an app in Edge/Chrome
+   and use that as usual), otherwise in your default browser. Keep the black
    helper window open.
 3. On the page that opened, press **"Allow & connect helper"**, then choose
    **Allow** when the browser asks (Edge/Chrome call it loopback / local
@@ -63,6 +65,17 @@ Notes:
 
 ## Changelog
 
+- **1.0.5** — opens the volunteer's **installed app**, not a second browser
+  window. Many volunteers installed the tagging site as a desktop app
+  ("Bhakti Grantha Sevā", Edge or Chrome). On Windows the helper now finds
+  that app's own Start-Menu / Desktop / taskbar shortcut and opens the app
+  window at the connect page (`--app-launch-url-for-shortcuts-menu-item`,
+  the same switch Chromium uses for the app's jump-list shortcuts). No
+  installed app → the default browser exactly as in v1.0.4. Because the
+  connect page then opens in the app's own browser profile, the one-time
+  Allow applies to the very window the volunteer tags in — even if the
+  default browser is a different one. Best-effort: any failure falls back
+  to the browser. Protocol and CORS unchanged.
 - **1.0.4** — one-click onboarding. When the helper starts it now
   **opens `https://bhaktigranthaseva.vercel.app/#connect-helper` in the
   default browser by itself**, so a new volunteer only runs the exe and
