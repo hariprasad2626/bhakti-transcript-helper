@@ -47,6 +47,12 @@ Notes:
   restarts itself. Nothing to re-download. Keep the exe in a normal folder, not
   inside a zip. If the update cannot be installed (offline, or a read-only
   folder), the helper keeps working and simply tries again next start.
+- **Lost it or not sure what is wrong?** Open the tagging site on the
+  computer and click the small **monitor icon** next to the Refresh button
+  (desktop only). It shows whether the helper is connected, needs an update,
+  or is not running, and opens the same panel with **Download** / **Try
+  again**. Nothing on the site needs to be set up again - downloading the
+  helper again is always safe.
 - Windows may show a blue "Windows protected your PC" warning the first
   time (the program is unsigned). Click **More info → Run anyway**.
 - If the self-test says `video-unavailable` with "Sign in to confirm":
@@ -72,7 +78,15 @@ Notes:
 
 ## Changelog
 
-- **1.1.0** — **the helper updates itself.** On start (a few seconds after the
+- **1.1.1** - **double-clicking the helper again brings the site back.**
+  If a helper is already running when the exe is opened a second time (for
+  example the browser or app window was closed, or the volunteer forgot
+  whether it was running), the new copy now opens the tagging site / connect
+  page in the installed app or default browser and exits quietly, instead of
+  printing a "port in use" error. A different program owning the port still
+  gets a clear message. No protocol change - v1.1.0 helpers already update
+  themselves to this release on their next start.
+- **1.1.0** - **the helper updates itself.** On start (a few seconds after the
   site opens) it asks GitHub for the latest release; when a newer one exists it
   downloads the Windows build, checks the SHA-256 digest GitHub publishes for
   it, replaces the running `BhaktiTranscriptHelper.exe` **in place wherever the

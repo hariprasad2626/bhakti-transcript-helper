@@ -64,7 +64,7 @@ const (
 
 // appVersion is a var (not a const) so the update end-to-end test can stamp
 // a "newer" build with -ldflags "-X main.appVersion=…".
-var appVersion = "1.1.0"
+var appVersion = "1.1.1"
 
 // activeFetches counts transcript fetches in progress so a self-update
 // restart can wait for them instead of cutting one in half.
@@ -694,8 +694,20 @@ func main() {
         addr := fmt.Sprintf("127.0.0.1:%d", *port)
         ln, err := listenLocal(*port, restarted)
         if err != nil {
+                // v1.1.1 — a second double-click while the helper is already
+                // running used to print "port in use" and exit, leaving the
+                // volunteer staring at a closing window. Now it opens the
+                // tagging site (installed app first, as on start) so the
+                // helper is always a reliable way back to the site.
+                if helperAlreadyRunning(*port) {
+                        fmt.Println("Bhakti Transcript Helper is already running - opening the tagging site.")
+                        if !*noBrowser {
+                                _ = openSite(connectSiteURL)
+                        }
+                        return
+                }
                 fmt.Println("Could not start on port", *port, "-", err)
-                fmt.Println("Is another copy of the helper already running? Then this one is not needed.")
+                fmt.Println("Another program is using this port. Close it and start the helper again.")
                 os.Exit(1)
         }
         // Remove the previous update's old copy / any leftover staged .update

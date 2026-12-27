@@ -361,6 +361,40 @@ func restartHelper(exePath string) error {
         return nil
 }
 
+// helperHealthURL is the /health address of a helper listening on port.
+func helperHealthURL(port int) string {
+        return fmt.Sprintf("http://127.0.0.1:%d/health", port)
+}
+
+// helperAnswersAt reports whether healthURL belongs to a Bhakti transcript
+// helper (of any version).
+func helperAnswersAt(healthURL string) bool {
+        client := &http.Client{Timeout: 3 * time.Second}
+        resp, err := client.Get(healthURL)
+        if err != nil {
+                return false
+        }
+        defer resp.Body.Close()
+        if resp.StatusCode != http.StatusOK {
+                return false
+        }
+        var body struct {
+                App string `json:"app"`
+        }
+        if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&body); err != nil {
+                return false
+        }
+        return body.App == appName
+}
+
+// helperAlreadyRunning reports whether a helper is already listening on the
+// port. v1.1.1 — a second double-click then opens the tagging site instead
+// of exiting with a "port in use" error, so the helper exe always doubles as
+// "bring the site back".
+func helperAlreadyRunning(port int) bool {
+        return helperAnswersAt(helperHealthURL(port))
+}
+
 // listenLocal binds 127.0.0.1:port. A RESTARTED helper may start a moment
 // before the previous copy's listener is released, so it retries briefly
 // instead of exiting with "port in use". A normal second double-click

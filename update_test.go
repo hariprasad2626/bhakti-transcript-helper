@@ -11,6 +11,7 @@ import (
         "os"
         "path/filepath"
         "runtime"
+        "strconv"
         "strings"
         "testing"
         "time"
@@ -372,4 +373,61 @@ func TestSelfUpdateFlow(t *testing.T) {
         if updated || version != "" || len(logs) != 0 {
                 t.Errorf("offline check must be silent, got (%q, %v) logs=%v", version, updated, logs)
         }
+}
+
+func TestHelperAnswersAt(t *testing.T) {
+        good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+                if r.URL.Path != "/health" {
+                        http.NotFound(w, r)
+                        return
+                }
+                json.NewEncoder(w).Encode(map[string]any{"app": appName, "ok": true})
+        }))
+        defer good.Close()
+        if !helperAnswersAt(good.URL + "/health") {
+                t.Error("a helper /health answer must be recognised")
+        }
+        if !helperAlreadyRunning(testPortFromURL(t, good.URL)) {
+                t.Error("helperAlreadyRunning(port) must be true for a helper /health answer")
+        }
+
+        other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+                json.NewEncoder(w).Encode(map[string]any{"app": "some-other-local-app"})
+        }))
+        defer other.Close()
+        if helperAnswersAt(other.URL + "/health") {
+                t.Error("another local app answering /health must NOT be mistaken for the helper")
+        }
+
+        bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+                http.Error(w, "not json", http.StatusInternalServerError)
+        }))
+        defer bad.Close()
+        if helperAnswersAt(bad.URL + "/health") {
+                t.Error("a non-200 /health answer must not count")
+        }
+
+        closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+        closedURL := closed.URL
+        closed.Close()
+        if helperAnswersAt(closedURL + "/health") {
+                t.Error("a dead port must not count")
+        }
+        if helperAlreadyRunning(testPortFromURL(t, closedURL)) {
+                t.Error("a free port must not report a running helper")
+        }
+}
+
+func testPortFromURL(t *testing.T, raw string) int {
+        t.Helper()
+        // httptest URLs look like http://127.0.0.1:PORT
+        idx := strings.LastIndex(raw, ":")
+        if idx < 0 {
+                t.Fatalf("no port in %q", raw)
+        }
+        n, err := strconv.Atoi(raw[idx+1:])
+        if err != nil {
+                t.Fatalf("port in %q: %v", raw, err)
+        }
+        return n
 }
