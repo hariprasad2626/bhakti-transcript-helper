@@ -5,6 +5,7 @@ import (
         "net/http"
         "net/http/httptest"
         "strings"
+        "sync"
         "testing"
         "time"
 )
@@ -160,6 +161,33 @@ func TestBotChecked(t *testing.T) {
 }
 
 // The HTTP surface: CORS allowlist + the endpoints' contracts.
+// v1.0.3: /health must answer instantly. The yt-dlp version is spawned
+// ONCE and cached — spawning it per health probe cost 1–3 s on Windows
+// (antivirus scanning yt-dlp.exe), which timed out the site's detection.
+func TestYtDlpVersionIsCached(t *testing.T) {
+        ytDlpVersionOnce = sync.Once{}
+        ytDlpVersionVal = ""
+        calls := 0
+        orig := readYtDlpVersion
+        readYtDlpVersion = func() string {
+                calls++
+                return "2099.01.01"
+        }
+        defer func() {
+                readYtDlpVersion = orig
+                ytDlpVersionOnce = sync.Once{}
+                ytDlpVersionVal = ""
+        }()
+        for i := 0; i < 3; i++ {
+                if got := ytDlpVersion(); got != "2099.01.01" {
+                        t.Fatalf("ytDlpVersion() = %q, want cached 2099.01.01", got)
+                }
+        }
+        if calls != 1 {
+                t.Fatalf("yt-dlp version was probed %d times, want exactly 1 (cached)", calls)
+        }
+}
+
 func TestHealthAndTranscriptHandlers(t *testing.T) {
         // A disallowed origin is refused on /transcript (some other website
         // must never drive the volunteer's helper).

@@ -157,7 +157,21 @@ func download(url, dest string) error {
 }
 
 // ytDlpVersion returns the companion binary's version (best-effort).
+// Spawned ONCE and cached: on Windows with real-time antivirus each
+// yt-dlp.exe launch costs 1–3 s, and /health is polled by every page load
+// and connect check — a live health answer must be instant.
+var (
+        ytDlpVersionOnce sync.Once
+        ytDlpVersionVal  string
+)
+
 func ytDlpVersion() string {
+        ytDlpVersionOnce.Do(func() { ytDlpVersionVal = readYtDlpVersion() })
+        return ytDlpVersionVal
+}
+
+// readYtDlpVersion is the one actual spawn (swapped in tests).
+var readYtDlpVersion = func() string {
         ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
         defer cancel()
         out, err := exec.CommandContext(ctx, ytDlpPath(), "--version").Output()
@@ -646,9 +660,11 @@ func main() {
         fmt.Printf(" Self-test page : http://127.0.0.1:%d\n", *port)
         fmt.Printf(" yt-dlp        : %s (%s)\n", ytDlpVersion(), ytDlpPath())
         fmt.Println("")
-        fmt.Println(" The tagging website detects this helper automatically —")
-        fmt.Println(" no other setup. Close this window when you are done;")
-        fmt.Println(" everything it fetched is discarded on exit.")
+        fmt.Println(" The tagging website connects to this helper automatically —")
+        fmt.Println(" once: open the site from the self-test page's button and click")
+        fmt.Println(" 'Allow & connect helper' (your browser asks Allow one time).")
+        fmt.Println(" Close this window when you are done; everything it fetched is")
+        fmt.Println(" discarded on exit.")
         fmt.Println("")
         fmt.Printf(" Serving on http://%s (this computer only)\n", addr)
         if err := http.Serve(ln, mux); err != nil {

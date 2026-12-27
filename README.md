@@ -65,7 +65,11 @@ Notes:
   self-test now fetches the org's **English** class video
   `hYQ2IQHJABY` (most org lectures are English; the Hindi plan stays as
   a dormant fallback). The helper protocol is unchanged — v1.0.2 helpers
-  keep working once the site is connected.
+  keep working once the site is connected. `/health` now answers
+  instantly: the yt-dlp version is read once at startup and cached
+  instead of launching `yt-dlp --version` on every health probe
+  (1–3 s each on Windows with antivirus), which had caused the site's
+  detection probe to time out.
 - **1.0.2** — caption-language fix found on a real home connection:
   v1.0.1 asked YouTube for **all** English and Hindi auto-captions in
   one yt-dlp run. Machine-translated tracks are rate-limited (HTTP 429)
