@@ -143,6 +143,30 @@ func TestSubLangsPlans(t *testing.T) {
         }
 }
 
+// v1.0.4 — one-click onboarding: the helper opens the site's connect
+// panel itself on start, and the self-test page offers the same latest
+// release asset as a download link (resolved from the constant).
+func TestConnectSiteAndDownloadLink(t *testing.T) {
+        if connectSiteURL != "https://bhaktigranthaseva.vercel.app/#connect-helper" {
+                t.Errorf("connectSiteURL changed: %q", connectSiteURL)
+        }
+        if downloadURL != "https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe" {
+                t.Errorf("downloadURL changed: %q", downloadURL)
+        }
+        if !strings.Contains(statusPageHTML, "{{DOWNLOAD_URL}}") {
+                t.Error("self-test page should carry the download placeholder")
+        }
+        rec := httptest.NewRecorder()
+        handleStatusPage(rec, httptest.NewRequest("GET", "/", nil))
+        body := rec.Body.String()
+        if !strings.Contains(body, `href="`+downloadURL+`"`) {
+                t.Error("served self-test page must resolve the download link to the latest release asset")
+        }
+        if strings.Contains(body, "{{DOWNLOAD_URL}}") {
+                t.Error("served self-test page must not leave the placeholder unresolved")
+        }
+}
+
 // The bot-check wall (the Phase-72 cloud-IP wall) triggers the
 // cookies-from-browser fallback; every other failure does not.
 func TestBotChecked(t *testing.T) {

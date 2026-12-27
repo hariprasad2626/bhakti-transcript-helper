@@ -14,20 +14,27 @@ usual AI-polished versions of the member's own statement.
 
 ## For the volunteer (Windows)
 
-1. Download **`BhaktiTranscriptHelper.exe`** from
-   [Releases](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest).
+1. Download **`BhaktiTranscriptHelper.exe`** —
+   [one click](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe)
+   (or from [Releases](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest)).
+   You can also send a new volunteer the tagging site's connect page:
+   <https://bhaktigranthaseva.vercel.app/#connect-helper> — it has the same
+   download button.
 2. Double-click it. The first run downloads the official **yt-dlp**
-   (~17 MB) next to itself, then shows `RUNNING`.
-3. **Check it works:** open <http://127.0.0.1:8765> and press
-   **"Run a test fetch (English class video)"**. Green means this computer
-   can fetch the org's class captions.
-4. **Connect the website once:** on that helper page press **"Open the
-   tagging site & connect"**, then on the site press **"Allow & connect
-   helper"** and choose **Allow** when the browser asks (Edge/Chrome call
-   it loopback / local network access). The browser remembers this
-   permission for the site — a one-time step per computer.
-5. Keep the window open while tagging. That's all — the website picks it
-   up automatically on later visits. Close it when done.
+   (~17 MB) next to itself. When it is ready it **opens the tagging site's
+   connect page in your default browser automatically** — keep the black
+   helper window open.
+3. On the page that opened, press **"Allow & connect helper"**, then choose
+   **Allow** when the browser asks (Edge/Chrome call it loopback / local
+   network access). That is a one-time step per computer; the browser
+   remembers it.
+4. Press **"Continue to the site"** (or sign in if asked) and start tagging.
+   That's all — the website picks the helper up automatically on every
+   later visit while the helper window is open. Close it when done.
+5. Optional check: open <http://127.0.0.1:8765> and press **"Run a test
+   fetch (English class video)"** — green means this computer can fetch the
+   org's class captions. `BhaktiTranscriptHelper.exe -no-browser` skips
+   opening the browser on start.
 
 Notes:
 
@@ -56,6 +63,14 @@ Notes:
 
 ## Changelog
 
+- **1.0.4** — one-click onboarding. When the helper starts it now
+  **opens `https://bhaktigranthaseva.vercel.app/#connect-helper` in the
+  default browser by itself**, so a new volunteer only runs the exe and
+  presses **Allow & connect helper** → **Allow** once. The self-test page
+  and README link the latest `BhaktiTranscriptHelper.exe` directly
+  (`/releases/latest/download/…`) for a one-click download. Protocol and
+  CORS unchanged; v1.0.3 helpers keep working. `-no-browser` disables the
+  auto-open for scripts.
 - **1.0.3** — Local Network Access compatibility (no protocol change).
   Chrome/Edge 142+ gate a public website's calls to `127.0.0.1` behind a
   per-site permission prompt, so the site can no longer detect a helper

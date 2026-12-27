@@ -54,11 +54,12 @@ const statusPageHTML = `<!doctype html>
   <div class="row" id="ytdlp">yt-dlp: …</div>
   <button id="test">Run a test fetch (English class video)</button>
   <a class="connect" href="https://bhaktigranthaseva.vercel.app/#connect-helper" target="_blank" rel="noopener">Open the tagging site &amp; connect</a>
-  <p class="note">After the test succeeds, open the tagging site once with the button above and
-     click <strong>Allow &amp; connect helper</strong>. Your browser asks once for permission to
-     reach the helper on this computer — choose <strong>Allow</strong> (Edge/Chrome call it
-     loopback / local network access). After that, the site finds the helper automatically
-     whenever it is running; phones and other computers are never affected.</p>
+  <p class="note">When the helper starts it opens <strong>Open the tagging site &amp; connect</strong>
+     for you. On that page click <strong>Allow &amp; connect helper</strong>, then choose
+     <strong>Allow</strong> when your browser asks (Edge/Chrome call it loopback / local network
+     access). That is a one-time step per computer: after it, the site finds the helper
+     automatically whenever it is running; phones and other computers are never affected.
+     New computer? <a href="{{DOWNLOAD_URL}}" style="color:#c9a45c">Download the helper for Windows</a>.</p>
   <div id="out"></div>
 </div>
 <script>

@@ -44,6 +44,7 @@ import (
         "os/exec"
         "path/filepath"
         "regexp"
+        "runtime"
         "sort"
         "strings"
         "sync"
@@ -52,7 +53,7 @@ import (
 
 const (
         appName     = "bhakti-transcript-helper"
-        appVersion  = "1.0.3"
+        appVersion  = "1.0.4"
         defaultPort = 8765
 
         fetchTimeout    = 42 * time.Second
@@ -65,6 +66,27 @@ const (
 // The official yt-dlp release assets (never a fork, never a mirror).
 const ytDlpLatestWin = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 const ytDlpLatestUnix = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+
+// Where the helper sends the volunteer's browser on start (v1.0.4): the
+// tagging site's one-time connect panel. Clicking "Allow & connect helper"
+// there lets the browser raise the Local Network Access Allow prompt.
+const connectSiteURL = "https://bhaktigranthaseva.vercel.app/#connect-helper"
+
+// The permanent download link for a new computer (latest release asset).
+const downloadURL = "https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe"
+
+// openBrowser opens url in the OS default browser. Best-effort: a failure
+// is ignored (the helper still runs; the console prints the site link).
+func openBrowser(url string) error {
+        switch runtime.GOOS {
+        case "windows":
+                return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+        case "darwin":
+                return exec.Command("open", url).Start()
+        default:
+                return exec.Command("xdg-open", url).Start()
+        }
+}
 
 // The origins allowed to call this helper from a browser (CORS + Origin
 // check). The production site plus the usual local dev servers.
@@ -624,11 +646,14 @@ func handleStatusPage(w http.ResponseWriter, r *http.Request) {
                 return
         }
         w.Header().Set("Content-Type", "text/html; charset=utf-8")
-        fmt.Fprint(w, statusPageHTML)
+        // v1.0.4 — the self-test page also offers the download link for a
+        // new computer; one source of truth for the asset URL.
+        fmt.Fprint(w, strings.Replace(statusPageHTML, "{{DOWNLOAD_URL}}", downloadURL, 1))
 }
 
 func main() {
         port := flag.Int("port", defaultPort, "the localhost port to serve on")
+        noBrowser := flag.Bool("no-browser", false, "do not open the tagging site in the default browser on start")
         flag.Parse()
 
         if err := ensureYtDlp(); err != nil {
@@ -660,13 +685,23 @@ func main() {
         fmt.Printf(" Self-test page : http://127.0.0.1:%d\n", *port)
         fmt.Printf(" yt-dlp        : %s (%s)\n", ytDlpVersion(), ytDlpPath())
         fmt.Println("")
-        fmt.Println(" The tagging website connects to this helper automatically —")
-        fmt.Println(" once: open the site from the self-test page's button and click")
-        fmt.Println(" 'Allow & connect helper' (your browser asks Allow one time).")
+        fmt.Println(" The tagging site connects to this helper with one click —")
+        fmt.Println(" the browser opened the site's connect page for you:")
+        fmt.Println(" press 'Allow & connect helper' and choose Allow once.")
         fmt.Println(" Close this window when you are done; everything it fetched is")
         fmt.Println(" discarded on exit.")
         fmt.Println("")
         fmt.Printf(" Serving on http://%s (this computer only)\n", addr)
+
+        // v1.0.4 — open the site's connect panel in the volunteer's default
+        // browser (one-time: the site remembers the permission afterwards).
+        // Launched after the listener is up; -no-browser disables it (scripts).
+        if !*noBrowser {
+                go func() {
+                        time.Sleep(350 * time.Millisecond)
+                        _ = openBrowser(connectSiteURL)
+                }()
+        }
         if err := http.Serve(ln, mux); err != nil {
                 fmt.Println("server stopped:", err)
         }
