@@ -1,0 +1,6 @@
+yt-dlp
+yt-dlp.exe
+bhakti-transcript-helper
+BhaktiTranscriptHelper.exe
+*.exe
+!build.sh

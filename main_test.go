@@ -1,0 +1,167 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// parseJSON3 — the whole caption pipeline's pure core.
+func TestParseJSON3(t *testing.T) {
+	raw := `{
+          "events": [
+            {"tStartMs": 1000, "dDurationMs": 2000, "segs": [{"utf8": "So this shraddha "}, {"utf8": "is explained"}]},
+            {"tStartMs": 3000, "dDurationMs": 0, "segs": []},
+            {"tStartMs": 4000, "dDurationMs": 1500, "segs": [{"utf8": "\n"}, {"utf8": "as the seed"}]},
+            {"tStartMs": 6000, "dDurationMs": 900, "segs": [{"utf8": "   "}]},
+            {"tStartMs": 2500, "dDurationMs": 500, "segs": [{"utf8": "of bhakti."}]}
+          ]
+        }`
+	cues := parseJSON3([]byte(raw))
+	if len(cues) != 3 {
+		t.Fatalf("want 3 cues, got %d", len(cues))
+	}
+	if cues[0].Start != 1.0 || cues[0].Dur != 2.0 {
+		t.Errorf("first cue timing wrong: %+v", cues[0])
+	}
+	if cues[0].Text != "So this shraddha is explained" {
+		t.Errorf("joined text wrong: %q", cues[0].Text)
+	}
+	// Sorted by start even though the input was shuffled: 1.0, 2.5, 4.0.
+	if cues[1].Start != 2.5 || cues[1].Text != "of bhakti." {
+		t.Errorf("second cue (sort) wrong: %+v", cues[1])
+	}
+	if cues[2].Text != "as the seed" { // newline-only segs collapsed away
+		t.Errorf("newline collapse wrong: %q", cues[2].Text)
+	}
+	if parseJSON3([]byte(`{"events": []}`)) != nil {
+		t.Error("empty events must answer nil (→ no-captions)")
+	}
+	if parseJSON3([]byte(`not json`)) != nil {
+		t.Error("garbage must answer nil, never panic")
+	}
+}
+
+func TestPickSubtitleFilePrefersEnglishThenHindi(t *testing.T) {
+	files := []string{
+		"/tmp/x/cap.hi.json3",
+		"/tmp/x/cap.en-orig.json3",
+		"/tmp/x/cap.ta.json3",
+	}
+	pick, lang := pickSubtitleFile(files)
+	if !strings.Contains(pick, "en-orig") {
+		t.Errorf("English must win, got %s", pick)
+	}
+	if lang != "en-orig" {
+		t.Errorf("language extracted wrong: %q", lang)
+	}
+	// Hindi wins when no English exists.
+	pick2, lang2 := pickSubtitleFile([]string{"/tmp/x/cap.hi.json3", "/tmp/x/cap.ta.json3"})
+	if !strings.Contains(pick2, ".hi.") || lang2 != "hi" {
+		t.Errorf("Hindi fallback wrong: %s %s", pick2, lang2)
+	}
+	if _, lang3 := pickSubtitleFile(nil); lang3 != "" {
+		t.Error("no files must answer empty")
+	}
+}
+
+func TestCacheBoundedAndExpiring(t *testing.T) {
+	cache = map[string]transcript{}
+	for i := 0; i < cacheMaxVideos+5; i++ {
+		id := "aaaaaaaaaa" + string(rune('a'+i))
+		cachePut(id, transcript{At: time.Now().Add(time.Duration(i) * time.Minute)})
+	}
+	if len(cache) != cacheMaxVideos {
+		t.Fatalf("the shelf must stay capped at %d, got %d", cacheMaxVideos, len(cache))
+	}
+	// The oldest entries were evicted, the newest survive.
+	if _, ok := cache["aaaaaaaaaaa"]; ok { // i == 0 → evicted
+		t.Error("the oldest video must be evicted")
+	}
+	// TTL expiry.
+	cachePut("bbbbbbbbbbb", transcript{At: time.Now().Add(-cacheTTL - time.Minute)})
+	if _, ok := cacheGet("bbbbbbbbbbb"); ok {
+		t.Error("expired entries must be dropped")
+	}
+}
+
+func TestClassifyYtDlpError(t *testing.T) {
+	reason, _ := classifyYtDlpError(nil, "ERROR: [youtube] xyz: There are no subtitles for this video")
+	if reason != "no-captions" {
+		t.Errorf("no-captions reason wrong: %s", reason)
+	}
+	reason, _ = classifyYtDlpError(nil, "ERROR: [youtube] xyz: Private video. Sign in to confirm your age")
+	if reason != "video-unavailable" {
+		t.Errorf("unavailable reason wrong: %s", reason)
+	}
+	reason, _ = classifyYtDlpError(nil, "ERROR: unable to download video data: HTTP Error 403: Forbidden")
+	if reason != "fetch-failed" {
+		t.Errorf("generic reason wrong: %s", reason)
+	}
+}
+
+// The bot-check wall (the Phase-72 cloud-IP wall) triggers the
+// cookies-from-browser fallback; every other failure does not.
+func TestBotChecked(t *testing.T) {
+	if !botChecked("ERROR: [youtube] xUqsf6YQkgc: Sign in to confirm you’re not a bot") {
+		t.Error("the bot check must be detected (note: smart quote)")
+	}
+	if !botChecked("ERROR: Sign in to confirm you're not a bot.") {
+		t.Error("the bot check must be detected (plain quote)")
+	}
+	if botChecked("ERROR: HTTP Error 429: Too Many Requests") {
+		t.Error("a rate limit must not look like the bot check")
+	}
+	if botChecked("no subtitles") {
+		t.Error("no-captions must not look like the bot check")
+	}
+}
+
+// The HTTP surface: CORS allowlist + the endpoints' contracts.
+func TestHealthAndTranscriptHandlers(t *testing.T) {
+	// A disallowed origin is refused on /transcript (some other website
+	// must never drive the volunteer's helper).
+	req := httptest.NewRequest(http.MethodPost, "/transcript", strings.NewReader(`{"youtube_id":"xUqsf6YQkgc"}`))
+	req.Header.Set("Origin", "https://evil.example.com")
+	rec := httptest.NewRecorder()
+	handleTranscript(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("disallowed origin: want 403, got %d", rec.Code)
+	}
+
+	// The production site's origin gets CORS headers.
+	req = httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "https://bhaktigranthaseva.vercel.app")
+	rec = httptest.NewRecorder()
+	handleHealth(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health: want 200, got %d", rec.Code)
+	}
+	var health struct {
+		App string `json:"app"`
+		OK  bool   `json:"ok"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &health)
+	if health.App != appName || !health.OK {
+		t.Errorf("health body wrong: %s", rec.Body.String())
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != "https://bhaktigranthaseva.vercel.app" {
+		t.Error("CORS header missing for the allowed origin")
+	}
+
+	// A bad id answers a structured reason, never a 500.
+	req = httptest.NewRequest(http.MethodPost, "/transcript", strings.NewReader(`{"youtube_id":"short"}`))
+	rec = httptest.NewRecorder()
+	handleTranscript(rec, req)
+	var body struct {
+		OK     bool   `json:"ok"`
+		Reason string `json:"reason"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.OK || body.Reason != "bad-id" {
+		t.Errorf("bad-id body wrong: %s", rec.Body.String())
+	}
+}

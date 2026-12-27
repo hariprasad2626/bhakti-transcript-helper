@@ -1,0 +1,572 @@
+// Bhakti Grantha Seva — Transcript Helper (Phase 74).
+//
+// A tiny localhost program the volunteer runs on their own computer while
+// tagging statements. The tagging website (https://bhaktigranthaseva
+// .vercel.app) detects it and asks it to fetch a lecture's YouTube
+// auto-captions through yt-dlp — from the volunteer's own residential
+// IP, the one thing YouTube blocks on servers (the Phase 72 wall).
+//
+// THE CONTRACT (the org's words):
+//
+//	· "We are not going to store the transcripts on the server or on the
+//	  database… a clean approach, beginning to end."
+//	  → this helper keeps captions in MEMORY only, capped at 20 videos
+//	    (oldest evicted), never writes a transcript to disk, deletes
+//	    every temp file it makes, and forgets everything on exit.
+//	· "Whichever device doesn't have the facility… they will not even get
+//	  to know what is happening; everything looks very normal."
+//	  → the site probes /health; no answer = the site behaves exactly as
+//	    before. No errors anywhere.
+//	· The helper never sees auth tokens and never sees AI keys: it only
+//	  receives a YouTube video id and returns caption text.
+//
+// Endpoints (all on 127.0.0.1 only):
+//
+//	GET  /health     → {"app":"bhakti-transcript-helper","version":…}
+//	POST /transcript → {"youtube_id":"…" } → {"ok":true,"cues":[{start,dur,text}],…}
+//	GET  /           → a small self-test page ("Run a test fetch")
+//
+// yt-dlp is downloaded from its OFFICIAL releases on first run and
+// self-updates on start (best-effort) — when YouTube changes something,
+// an update already exists within days.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	appName     = "bhakti-transcript-helper"
+	appVersion  = "1.0.0"
+	defaultPort = 8765
+
+	fetchTimeout    = 45 * time.Second
+	downloadTimeout = 10 * time.Minute
+	cacheMaxVideos  = 20
+	cacheTTL        = 6 * time.Hour
+	updateTimeout   = 60 * time.Second
+)
+
+// The official yt-dlp release assets (never a fork, never a mirror).
+const ytDlpLatestWin = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+const ytDlpLatestUnix = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+
+// The origins allowed to call this helper from a browser (CORS + Origin
+// check). The production site plus the usual local dev servers.
+var allowedOrigins = map[string]bool{
+	"https://bhaktigranthaseva.vercel.app":        true,
+	"https://lecture-tagging-platform.vercel.app": true,
+	"http://localhost:5173":                       true,
+	"http://127.0.0.1:5173":                       true,
+	"http://localhost:4173":                       true,
+	"http://127.0.0.1:4173":                       true,
+	"http://localhost:3000":                       true,
+	"http://127.0.0.1:3000":                       true,
+}
+
+// The org's own unlisted class — the self-test page's default video.
+const selfTestVideo = "xUqsf6YQkgc"
+
+var youtubeIDRe = regexp.MustCompile(`^[\w-]{11}$`)
+
+// ---------------------------------------------------------------------------
+// yt-dlp management
+// ---------------------------------------------------------------------------
+
+func ytDlpName() string {
+	if isWindows() {
+		return "yt-dlp.exe"
+	}
+	return "yt-dlp"
+}
+
+func isWindows() bool { return os.PathSeparator == '\\' }
+
+func ytDlpPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ytDlpName()
+	}
+	return filepath.Join(filepath.Dir(exe), ytDlpName())
+}
+
+// ensureYtDlp downloads the OFFICIAL yt-dlp binary next to this program
+// when missing (first run). It never touches anything else on disk.
+func ensureYtDlp() error {
+	path := ytDlpPath()
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	url := ytDlpLatestUnix
+	if isWindows() {
+		url = ytDlpLatestWin
+	}
+	fmt.Println("First run: downloading yt-dlp (the official build, ~17 MB)…")
+	if err := download(url, path); err != nil {
+		return fmt.Errorf("downloading yt-dlp: %w", err)
+	}
+	fmt.Println("yt-dlp ready.")
+	return nil
+}
+
+func download(url, dest string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %s", resp.Status)
+	}
+	out, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, resp.Body)
+	closeErr := out.Close()
+	if !isWindows() {
+		os.Chmod(dest, 0o755)
+	}
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+// ytDlpVersion returns the companion binary's version (best-effort).
+func ytDlpVersion() string {
+	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ytDlpPath(), "--version").Output()
+	if err != nil {
+		return "?"
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// updateYtDlp best-effort self-update in the background (yt-dlp -U keeps
+// the YouTube protocol knowledge current; failures are ignored — the
+// running version still works until the next restart).
+func updateYtDlp() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, ytDlpPath(), "-U")
+		cmd.Output() // best-effort; ignore errors
+	}()
+}
+
+// ---------------------------------------------------------------------------
+// the transcript fetch + parse
+// ---------------------------------------------------------------------------
+
+type cue struct {
+	Start float64 `json:"start"`
+	Dur   float64 `json:"dur"`
+	Text  string  `json:"text"`
+}
+
+type transcript struct {
+	Cues     []cue
+	Language string
+	At       time.Time
+}
+
+var (
+	cacheMu sync.Mutex
+	cache   = map[string]transcript{}
+)
+
+func cacheGet(id string) (transcript, bool) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	t, ok := cache[id]
+	if ok && time.Since(t.At) > cacheTTL {
+		delete(cache, id)
+		return transcript{}, false
+	}
+	return t, ok
+}
+
+func cachePut(id string, t transcript) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	// The org's rule: never accumulate. Bounded shelf, oldest evicted.
+	for len(cache) >= cacheMaxVideos {
+		var oldestID string
+		var oldestAt time.Time
+		for k, v := range cache {
+			if oldestID == "" || v.At.Before(oldestAt) {
+				oldestID, oldestAt = k, v.At
+			}
+		}
+		delete(cache, oldestID)
+	}
+	cache[id] = t
+}
+
+// json3 is YouTube's timedtext JSON shape: {"events":[{"tStartMs":…,
+// "dDurationMs":…, "segs":[{"utf8":"…"}]}]}.
+type json3 struct {
+	Events []struct {
+		TStartMs    int64 `json:"tStartMs"`
+		DDurationMs int64 `json:"dDurationMs"`
+		Segs        []struct {
+			UTF8 string `json:"utf8"`
+		} `json:"segs"`
+	} `json:"events"`
+}
+
+// parseJSON3 turns the caption file into normalized cues. Pure —
+// unit-tested.
+func parseJSON3(data []byte) []cue {
+	var doc json3
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	var cues []cue
+	for _, event := range doc.Events {
+		if len(event.Segs) == 0 {
+			continue // formatting-only event
+		}
+		var b strings.Builder
+		for _, seg := range event.Segs {
+			b.WriteString(seg.UTF8)
+		}
+		text := strings.NewReplacer("\n", " ", "\r", " ", "\u2028", " ", "\u2029", " ").
+			Replace(b.String())
+		text = strings.Join(strings.Fields(text), " ")
+		if text == "" {
+			continue
+		}
+		cues = append(cues, cue{
+			Start: float64(event.TStartMs) / 1000.0,
+			Dur:   float64(event.DDurationMs) / 1000.0,
+			Text:  text,
+		})
+	}
+	if len(cues) == 0 {
+		return nil
+	}
+	sort.SliceStable(cues, func(i, j int) bool { return cues[i].Start < cues[j].Start })
+	return cues
+}
+
+// pickSubtitleFile prefers English (the original "en-orig" before
+// ASR "en"), then Hindi, then whatever arrived.
+func pickSubtitleFile(files []string) (string, string) {
+	if len(files) == 0 {
+		return "", ""
+	}
+	score := func(name string) int {
+		base := filepath.Base(name)
+		switch {
+		case strings.Contains(base, ".en"):
+			return 0
+		case strings.Contains(base, ".hi"):
+			return 1
+		default:
+			return 2
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return score(files[i]) < score(files[j]) })
+	pick := files[0]
+	lang := "auto"
+	if stem := strings.TrimSuffix(filepath.Base(pick), ".json3"); stem != pick {
+		if i := strings.LastIndex(stem, "."); i >= 0 && i+1 < len(stem) {
+			lang = stem[i+1:] // cap.en-orig.json3 → "en-orig"
+		}
+	}
+	return pick, lang
+}
+
+// runYtDlp runs one caption fetch into dir. extraArgs allow the
+// cookie-fallback attempt. Returns yt-dlp's stderr and run error.
+func runYtDlp(dir, url string, extraArgs ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	defer cancel()
+	args := append([]string{
+		"--skip-download",
+		"--write-auto-subs",
+		"--sub-langs", "en.*,hi.*",
+		"--sub-format", "json3",
+		"--no-playlist",
+		"--no-warnings",
+		"-o", filepath.Join(dir, "cap"),
+	}, extraArgs...)
+	args = append(args, url)
+	cmd := exec.CommandContext(ctx, ytDlpPath(), args...)
+	stderr := &strings.Builder{}
+	cmd.Stderr = stderr
+	err := cmd.Run()
+	return stderr.String(), err
+}
+
+// botChecked — YouTube's "Sign in to confirm you're not a bot" wall. On a
+// home IP it is rare; when it happens, the volunteer's own signed-in
+// browser cookies (read LOCALLY by yt-dlp, never leaving this computer)
+// answer it.
+func botChecked(stderr string) bool {
+	return strings.Contains(strings.ToLower(stderr), "sign in to confirm")
+}
+
+// fetchTranscript runs yt-dlp on the video, parses the auto-captions and
+// returns the cues. Errors are REASONS (never raw panics), because the
+// browser only surfaces [] — the member never sees any of this.
+func fetchTranscript(id string) (transcript, string, error) {
+	if !youtubeIDRe.MatchString(id) {
+		return transcript{}, "bad-id", nil
+	}
+	if t, ok := cacheGet(id); ok {
+		return t, "", nil
+	}
+
+	dir, err := os.MkdirTemp("", appName+"-")
+	if err != nil {
+		return transcript{}, "temp-failed", err
+	}
+	// The clean approach: whatever happens, the temp dir is GONE.
+	defer os.RemoveAll(dir)
+
+	url := "https://www.youtube.com/watch?v=" + id
+	stderrText, runErr := runYtDlp(dir, url)
+	firstStderr := stderrText
+	matches, _ := filepath.Glob(filepath.Join(dir, "*.json3"))
+
+	// The cookie fallback: only when the plain attempt hit YouTube's bot
+	// check, try the volunteer's signed-in browsers (cookies are read
+	// LOCALLY by yt-dlp and never leave this computer). Stops at the
+	// first browser that answers captions.
+	if runErr != nil && len(matches) == 0 && botChecked(stderrText) {
+		for _, browser := range []string{"chrome", "edge", "firefox"} {
+			stderrText, runErr = runYtDlp(dir, url, "--cookies-from-browser", browser)
+			matches, _ = filepath.Glob(filepath.Join(dir, "*.json3"))
+			if len(matches) > 0 {
+				break
+			}
+		}
+	}
+
+	if runErr != nil || len(matches) == 0 {
+		// Classify from the ROOT cause: when the plain attempt hit the
+		// bot check and every browser fallback also failed, the wall is
+		// still the bot check (a missing browser cookie store is just
+		// the fallback's own noise).
+		useStderr := stderrText
+		if botChecked(firstStderr) {
+			useStderr = firstStderr
+		}
+		reason, detail := classifyYtDlpError(runErr, useStderr)
+		return transcript{}, reason, errors.New(detail)
+	}
+
+	file, lang := pickSubtitleFile(matches)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return transcript{}, "read-failed", err
+	}
+	cues := parseJSON3(data)
+	if cues == nil {
+		return transcript{}, "no-captions", nil
+	}
+	t := transcript{Cues: cues, Language: lang, At: time.Now()}
+	cachePut(id, t)
+	return t, "", nil
+}
+
+// classifyYtDlpError maps a failed run to a short reason + detail.
+func classifyYtDlpError(err error, stderr string) (string, string) {
+	low := strings.ToLower(stderr)
+	detail := strings.TrimSpace(stderr)
+	if len(detail) > 200 {
+		detail = detail[:200]
+	}
+	if err != nil && ctxErr(err) == context.DeadlineExceeded {
+		return "timeout", "yt-dlp took too long"
+	}
+	switch {
+	case strings.Contains(low, "no subtitles"), strings.Contains(low, "no automatic captions"):
+		return "no-captions", detail
+	case botChecked(stderr), strings.Contains(low, "private video"), strings.Contains(low, "video unavailable"), strings.Contains(low, "does not exist"):
+		return "video-unavailable", detail
+	case strings.Contains(low, "requested format is not available"):
+		return "no-captions", detail
+	}
+	return "fetch-failed", detail
+}
+
+func ctxErr(err error) error {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return nil
+	}
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// the HTTP server
+// ---------------------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}
+
+// cors applies the CORS rules ONLY for allowlisted origins.
+func cors(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true // same-origin (the self-test page) or curl
+	}
+	if !allowedOrigins[origin] {
+		return false
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Add("Vary", "Origin")
+	return true
+}
+
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		cors(w, r)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET only"})
+		return
+	}
+	if !cors(w, r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "origin not allowed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"app":     appName,
+		"version": appVersion,
+		"ytdlp":   ytDlpVersion(),
+		"ok":      true,
+	})
+}
+
+func handleTranscript(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		cors(w, r)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !cors(w, r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "origin not allowed"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var req struct {
+		YouTubeID string `json:"youtube_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "reason": "bad-request"})
+		return
+	}
+	start := time.Now()
+	t, reason, err := fetchTranscript(req.YouTubeID)
+	elapsed := time.Since(start).Seconds()
+	if err == nil && reason != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "reason": reason})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "reason": reason, "detail": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"cues":      t.Cues,
+		"language":  t.Language,
+		"cached":    elapsed < 0.1,
+		"elapsed_s": mathRound1(elapsed),
+		"cue_count": len(t.Cues),
+	})
+}
+
+func mathRound1(v float64) float64 { return float64(int(v*10+0.5)) / 10 }
+
+func handleStatusPage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(w, statusPageHTML)
+}
+
+func main() {
+	port := flag.Int("port", defaultPort, "the localhost port to serve on")
+	flag.Parse()
+
+	if err := ensureYtDlp(); err != nil {
+		fmt.Println("WARNING:", err)
+		fmt.Println("The helper will keep trying to download yt-dlp on the next start.")
+		os.Exit(1)
+	}
+	updateYtDlp()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", handleHealth)
+	mux.HandleFunc("/transcript", handleTranscript)
+	mux.HandleFunc("/", handleStatusPage)
+
+	addr := fmt.Sprintf("127.0.0.1:%d", *port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Println("Could not start on port", *port, "-", err)
+		fmt.Println("Is another copy of the helper already running? Then this one is not needed.")
+		os.Exit(1)
+	}
+
+	fmt.Println("==============================================================")
+	fmt.Println(" Bhakti Grantha Seva — Transcript Helper v" + appVersion)
+	fmt.Println("==============================================================")
+	fmt.Println("")
+	fmt.Println(" RUNNING. Keep this window open while you tag statements.")
+	fmt.Println("")
+	fmt.Printf(" Self-test page : http://127.0.0.1:%d\n", *port)
+	fmt.Printf(" yt-dlp        : %s\n", ytDlpVersion())
+	fmt.Println("")
+	fmt.Println(" The tagging website detects this helper automatically —")
+	fmt.Println(" no other setup. Close this window when you are done;")
+	fmt.Println(" everything it fetched is discarded on exit.")
+	fmt.Println("")
+	fmt.Printf(" Serving on http://%s (this computer only)\n", addr)
+	if err := http.Serve(ln, mux); err != nil {
+		fmt.Println("server stopped:", err)
+	}
+}
