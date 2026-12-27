@@ -84,13 +84,15 @@ const statusPageHTML = `<!doctype html>
              'First lines of what the helper heard:\n' +
              b.cues.slice(0, 6).map(c => c.text).join(' '))
       } else {
-        show('<span class="bad">' + (b.reason || 'failed') + '</span> in ' + seconds + 's\n' +
+        show('<span class="bad">' + (b.reason || b.error || 'failed') + '</span> in ' + seconds + 's\n' +
              (b.detail ? '\n' + b.detail : '') +
-             '\n\nno-captions → the video has no auto-captions.\n' +
+             '\nno-captions → the video has no auto-captions.\n' +
              'video-unavailable → sign in to YouTube in Chrome, Edge or\n' +
              'Firefox on this computer, then run this test again (the\n' +
              'helper uses that sign-in only when YouTube asks for it).\n' +
-             'fetch-failed → run this test again; if it persists, restart the helper.')
+             'fetch-failed → run this test again; if it persists, restart the helper.\n\n' +
+             'Every test is also logged in the helper\u2019s black window with\n' +
+             'the exact outcome — that line tells us what really happened.')
       }
     } catch (err) {
       show('<span class="bad">The helper did not answer.</span> ' + err)

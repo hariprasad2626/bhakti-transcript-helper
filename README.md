@@ -32,8 +32,22 @@ Notes:
   sign in to YouTube in Chrome, Edge or Firefox on that computer, then run
   the test again. The helper uses that sign-in **only** when YouTube asks
   for it, and the cookies never leave the computer.
+- Every fetch — self-test or website request — is logged as one line in
+  the helper's console window (e.g. `[fetch] xUqsf6YQkgc -> ok · 412 cues
+  · en · 2.8s`). When something misbehaves, that line is the report.
 - Phone and other computer users are **never affected**: the site simply
   behaves exactly as before for them. Nothing is visible, nothing errors.
+
+## Changelog
+
+- **1.0.1** — fixed the self-test page: v1.0.0 answered its OWN page's
+  test POST with a CORS refusal (browsers attach an `Origin` header even
+  to same-origin POSTs, but not to GETs — so `/health` worked while the
+  test died instantly as "failed in 0.0s"). Loopback origins are now
+  allowed; every error answer now carries a `reason` the page can show;
+  each fetch is logged in the console; the yt-dlp path is printed at
+  startup. The helper↔website protocol is unchanged — v1.0.0 helpers keep
+  working with the site; only the self-test was broken.
 
 ## What it does — and deliberately does NOT do
 
