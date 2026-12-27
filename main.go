@@ -75,17 +75,24 @@ const connectSiteURL = "https://bhaktigranthaseva.vercel.app/#connect-helper"
 // The permanent download link for a new computer (latest release asset).
 const downloadURL = "https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe"
 
+// browserCommand is the pure half of openBrowser (exported for tests):
+// the default-browser launcher for each OS and its arguments.
+func browserCommand(goos, url string) (string, []string) {
+        switch goos {
+        case "windows":
+                return "rundll32", []string{"url.dll,FileProtocolHandler", url}
+        case "darwin":
+                return "open", []string{url}
+        default:
+                return "xdg-open", []string{url}
+        }
+}
+
 // openBrowser opens url in the OS default browser. Best-effort: a failure
 // is ignored (the helper still runs; the console prints the site link).
 func openBrowser(url string) error {
-        switch runtime.GOOS {
-        case "windows":
-                return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-        case "darwin":
-                return exec.Command("open", url).Start()
-        default:
-                return exec.Command("xdg-open", url).Start()
-        }
+        name, args := browserCommand(runtime.GOOS, url)
+        return exec.Command(name, args...).Start()
 }
 
 // The origins allowed to call this helper from a browser (CORS + Origin

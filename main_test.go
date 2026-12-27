@@ -165,6 +165,25 @@ func TestConnectSiteAndDownloadLink(t *testing.T) {
         if strings.Contains(body, "{{DOWNLOAD_URL}}") {
                 t.Error("served self-test page must not leave the placeholder unresolved")
         }
+        // The default-browser launcher per OS carries the connect URL as
+        // one argument (so the #connect-helper hash arrives intact).
+        for _, tc := range []struct{ goos, name, arg string }{
+                {"windows", "rundll32", "url.dll,FileProtocolHandler"},
+                {"darwin", "open", ""},
+                {"linux", "xdg-open", ""},
+        } {
+                name, args := browserCommand(tc.goos, connectSiteURL)
+                if name != tc.name {
+                        t.Errorf("%s launcher = %q, want %q", tc.goos, name, tc.name)
+                }
+                if tc.arg != "" {
+                        if len(args) != 2 || args[0] != tc.arg || args[1] != connectSiteURL {
+                                t.Errorf("%s args = %v", tc.goos, args)
+                        }
+                } else if len(args) != 1 || args[0] != connectSiteURL {
+                        t.Errorf("%s args = %v", tc.goos, args)
+                }
+        }
 }
 
 // The bot-check wall (the Phase-72 cloud-IP wall) triggers the
