@@ -30,6 +30,13 @@ const statusPageHTML = `<!doctype html>
     border-radius: 10px; background: #c9a45c; color: #20180b; font-weight: 700;
   }
   button:disabled { opacity: .55; cursor: wait; }
+  a.connect {
+    display: block; margin-top: 10px; padding: 12px; font-size: 14px;
+    border-radius: 10px; background: #1b1d27; border: 1px solid #3a3d4a;
+    color: #e9e4d8; font-weight: 600; text-decoration: none; text-align: center;
+  }
+  a.connect:hover { border-color: #c9a45c; }
+  .note { color: #9b9484; font-size: 12.5px; line-height: 1.5; margin: 12px 0 0; }
   #out {
     margin-top: 14px; padding: 14px; border-radius: 10px; display: none;
     background: #1b1d27; font-size: 13px; line-height: 1.5; white-space: pre-wrap;
@@ -45,7 +52,13 @@ const statusPageHTML = `<!doctype html>
   <div class="row" id="health">Helper status: checking…</div>
   <div class="row" id="version">Version: …</div>
   <div class="row" id="ytdlp">yt-dlp: …</div>
-  <button id="test">Run a test fetch (the org's class video)</button>
+  <button id="test">Run a test fetch (English class video)</button>
+  <a class="connect" href="https://bhaktigranthaseva.vercel.app/#connect-helper" target="_blank" rel="noopener">Open the tagging site &amp; connect</a>
+  <p class="note">After the test succeeds, open the tagging site once with the button above and
+     click <strong>Allow &amp; connect helper</strong>. Your browser asks once for permission to
+     reach the helper on this computer — choose <strong>Allow</strong> (Edge/Chrome call it
+     loopback / local network access). After that, the site finds the helper automatically
+     whenever it is running; phones and other computers are never affected.</p>
   <div id="out"></div>
 </div>
 <script>
@@ -74,7 +87,7 @@ const statusPageHTML = `<!doctype html>
       const r = await fetch('/transcript', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ youtube_id: 'xUqsf6YQkgc' })
+        body: JSON.stringify({ youtube_id: 'hYQ2IQHJABY' })
       })
       const b = await r.json()
       const seconds = ((performance.now() - t0) / 1000).toFixed(1)

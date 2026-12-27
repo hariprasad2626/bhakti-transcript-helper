@@ -19,10 +19,15 @@ usual AI-polished versions of the member's own statement.
 2. Double-click it. The first run downloads the official **yt-dlp**
    (~17 MB) next to itself, then shows `RUNNING`.
 3. **Check it works:** open <http://127.0.0.1:8765> and press
-   **"Run a test fetch"**. Green means this computer can fetch the org's
-   class captions.
-4. Keep the window open while tagging. That's all — the website picks it
-   up automatically. Close it when done.
+   **"Run a test fetch (English class video)"**. Green means this computer
+   can fetch the org's class captions.
+4. **Connect the website once:** on that helper page press **"Open the
+   tagging site & connect"**, then on the site press **"Allow & connect
+   helper"** and choose **Allow** when the browser asks (Edge/Chrome call
+   it loopback / local network access). The browser remembers this
+   permission for the site — a one-time step per computer.
+5. Keep the window open while tagging. That's all — the website picks it
+   up automatically on later visits. Close it when done.
 
 Notes:
 
@@ -36,6 +41,13 @@ Notes:
   throttling caption downloads from that connection — wait a minute and
   run the test again. The helper already avoids the translated tracks
   that trigger most of these limits.
+- If the tagging site shows "browser blocked access to the helper": open
+  the site's permissions (icon next to the address bar → Site settings)
+  and allow **Loopback network** / **Local network**, then open
+  <https://bhaktigranthaseva.vercel.app/#connect-helper> again and press
+  **Allow & connect helper**. Chrome/Edge 142+ require this permission
+  (Local Network Access) for any public site talking to a program on the
+  computer; the site itself never asks for it automatically.
 - Every fetch — self-test or website request — is logged as one line in
   the helper's console window (e.g. `[fetch] xUqsf6YQkgc -> ok · 412 cues
   · en · 2.8s`). When something misbehaves, that line is the report.
@@ -44,6 +56,16 @@ Notes:
 
 ## Changelog
 
+- **1.0.3** — Local Network Access compatibility (no protocol change).
+  Chrome/Edge 142+ gate a public website's calls to `127.0.0.1` behind a
+  per-site permission prompt, so the site can no longer detect a helper
+  silently until the volunteer allows it once. The self-test page now
+  links to **Open the tagging site & connect**
+  (`https://bhaktigranthaseva.vercel.app/#connect-helper`) and the
+  self-test now fetches the org's **English** class video
+  `hYQ2IQHJABY` (most org lectures are English; the Hindi plan stays as
+  a dormant fallback). The helper protocol is unchanged — v1.0.2 helpers
+  keep working once the site is connected.
 - **1.0.2** — caption-language fix found on a real home connection:
   v1.0.1 asked YouTube for **all** English and Hindi auto-captions in
   one yt-dlp run. Machine-translated tracks are rate-limited (HTTP 429)

@@ -131,6 +131,15 @@ func TestSubLangsPlans(t *testing.T) {
         if !youtubeIDRe.MatchString(selfTestVideo) {
                 t.Errorf("self-test video id is invalid: %q", selfTestVideo)
         }
+        if selfTestVideo != "hYQ2IQHJABY" {
+                t.Errorf("self-test video should be the org's English class video hYQ2IQHJABY, got %q", selfTestVideo)
+        }
+        if !strings.Contains(statusPageHTML, "https://bhaktigranthaseva.vercel.app/#connect-helper") {
+                t.Error("self-test page must link to the site's #connect-helper panel")
+        }
+        if !strings.Contains(statusPageHTML, selfTestVideo) {
+                t.Error("self-test page must use the same selfTestVideo constant")
+        }
 }
 
 // The bot-check wall (the Phase-72 cloud-IP wall) triggers the

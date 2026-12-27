@@ -52,7 +52,7 @@ import (
 
 const (
         appName     = "bhakti-transcript-helper"
-        appVersion  = "1.0.2"
+        appVersion  = "1.0.3"
         defaultPort = 8765
 
         fetchTimeout    = 42 * time.Second
@@ -79,8 +79,10 @@ var allowedOrigins = map[string]bool{
         "http://127.0.0.1:3000":                       true,
 }
 
-// The org's own unlisted class — the self-test page's default video.
-const selfTestVideo = "xUqsf6YQkgc"
+// The org's own unlisted English class — the self-test page's default video.
+// (Almost all the org's lectures are in English; the Hindi fallback in the
+// language plan stays dormant for the rare Hindi class.)
+const selfTestVideo = "hYQ2IQHJABY"
 
 var youtubeIDRe = regexp.MustCompile(`^[\w-]{11}$`)
 
