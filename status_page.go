@@ -60,6 +60,8 @@ const statusPageHTML = `<!doctype html>
      <strong>Allow</strong> when your browser asks (Edge/Chrome call it loopback / local network
      access). That is a one-time step per computer: after it, the site finds the helper
      automatically whenever it is running; phones and other computers are never affected.
+     Updates are automatic too: when the helper starts it checks GitHub for a newer version,
+     replaces this exact file where you saved it and restarts itself (nothing to download again).
      New computer? <a href="{{DOWNLOAD_URL}}" style="color:#c9a45c">Download the helper for Windows</a>.</p>
   <div id="out"></div>
 </div>

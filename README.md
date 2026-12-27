@@ -40,6 +40,13 @@ usual AI-polished versions of the member's own statement.
 
 Notes:
 
+- **Updates are automatic.** Each time the helper starts it checks GitHub for a
+  newer release. If one exists it downloads it, verifies its SHA-256 checksum,
+  replaces **this exact file where you saved it** (Desktop, Downloads, anywhere
+  — the name and location never change, so your shortcut keeps working) and
+  restarts itself. Nothing to re-download. Keep the exe in a normal folder, not
+  inside a zip. If the update cannot be installed (offline, or a read-only
+  folder), the helper keeps working and simply tries again next start.
 - Windows may show a blue "Windows protected your PC" warning the first
   time (the program is unsigned). Click **More info → Run anyway**.
 - If the self-test says `video-unavailable` with "Sign in to confirm":
@@ -65,6 +72,20 @@ Notes:
 
 ## Changelog
 
+- **1.1.0** — **the helper updates itself.** On start (a few seconds after the
+  site opens) it asks GitHub for the latest release; when a newer one exists it
+  downloads the Windows build, checks the SHA-256 digest GitHub publishes for
+  it, replaces the running `BhaktiTranscriptHelper.exe` **in place wherever the
+  volunteer saved it** (on Windows by renaming the running file to `.old`
+  first, since a running exe cannot be overwritten), starts the new copy with
+  the same arguments and closes the old one. A restart never opens the browser
+  a second time, waits for an in-flight transcript fetch (up to 42 s) instead
+  of cutting it off, and the new copy deletes the `.old` file. Offline or
+  rate-limited checks are silent; a failed install logs one line and the old
+  version keeps running. `-no-update` (or `BHAKTI_HELPER_NO_UPDATE=1`) switches
+  it off for scripts. Automatic updates start with this version — volunteers
+  on v1.0.5 or older need to download v1.1.0 once from the connect page; after
+  that, no more manual downloads. Protocol and CORS unchanged.
 - **1.0.5** — opens the volunteer's **installed app**, not a second browser
   window. Many volunteers installed the tagging site as a desktop app
   ("Bhakti Grantha Sevā", Edge or Chrome). On Windows the helper now finds
@@ -134,14 +155,26 @@ Notes:
   `github.com/yt-dlp/yt-dlp` on first run and self-updated (best-effort)
   on each start — when YouTube changes something, an update already
   exists within days.
+- The helper **updates itself** from its own GitHub Releases
+  (`github.com/hariprasad2626/bhakti-transcript-helper`) on start: it
+  downloads the latest `BhaktiTranscriptHelper.exe` from GitHub, verifies
+  its SHA-256 digest, replaces its own file in place and restarts. It
+  never touches other files; the only files it writes next to itself are
+  the update staging file (`.update`) and the briefly kept old copy
+  (`.old`), both removed automatically.
 
 ## For the developer
 
 ```
-go test ./...          # the pure logic (json3 parse, CORS, cache, reasons)
+go test ./...          # the pure logic (json3 parse, CORS, cache, reasons, self-update)
 go build -o helper .   # local build
 ./build.sh             # cross-compile Windows + Linux + run tests
 ```
+
+Flags: `-port 8765`, `-no-browser` (do not open the tagging site on start),
+`-no-update` (do not check GitHub for a newer helper on start). Internal test
+knobs: `BHAKTI_HELPER_NO_UPDATE=1`, `BHAKTI_HELPER_RELEASE_API=<url>`,
+`BHAKTI_HELPER_RESTARTED=1` (set by the helper itself on its restarted copy).
 
 The protocol the website uses:
 

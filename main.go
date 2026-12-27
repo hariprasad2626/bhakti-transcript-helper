@@ -38,7 +38,6 @@ import (
         "flag"
         "fmt"
         "io"
-        "net"
         "net/http"
         "os"
         "os/exec"
@@ -48,12 +47,12 @@ import (
         "sort"
         "strings"
         "sync"
+        "sync/atomic"
         "time"
 )
 
 const (
         appName     = "bhakti-transcript-helper"
-        appVersion  = "1.0.5"
         defaultPort = 8765
 
         fetchTimeout    = 42 * time.Second
@@ -62,6 +61,14 @@ const (
         cacheTTL        = 6 * time.Hour
         updateTimeout   = 60 * time.Second
 )
+
+// appVersion is a var (not a const) so the update end-to-end test can stamp
+// a "newer" build with -ldflags "-X main.appVersion=…".
+var appVersion = "1.1.0"
+
+// activeFetches counts transcript fetches in progress so a self-update
+// restart can wait for them instead of cutting one in half.
+var activeFetches atomic.Int32
 
 // The official yt-dlp release assets (never a fork, never a mirror).
 const ytDlpLatestWin = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
@@ -617,7 +624,9 @@ func handleTranscript(w http.ResponseWriter, r *http.Request) {
                 return
         }
         start := time.Now()
+        activeFetches.Add(1)
         t, reason, err := fetchTranscript(req.YouTubeID)
+        activeFetches.Add(-1)
         elapsed := time.Since(start).Seconds()
         // The console window is the pilot's diagnostic surface: one line
         // per fetch — what the member asked for, how it ended, how long.
@@ -662,7 +671,8 @@ func handleStatusPage(w http.ResponseWriter, r *http.Request) {
 
 func main() {
         port := flag.Int("port", defaultPort, "the localhost port to serve on")
-        noBrowser := flag.Bool("no-browser", false, "do not open the tagging site in the default browser on start")
+        noBrowser := flag.Bool("no-browser", false, "do not open the tagging site on start")
+        noUpdate := flag.Bool("no-update", false, "do not check GitHub for a newer helper on start")
         flag.Parse()
 
         if err := ensureYtDlp(); err != nil {
@@ -677,12 +687,22 @@ func main() {
         mux.HandleFunc("/transcript", handleTranscript)
         mux.HandleFunc("/", handleStatusPage)
 
+        // v1.1.0 — when this process was started by the old copy after a
+        // self-update, it waits briefly for the old listener to be released
+        // and does not open the browser a second time.
+        restarted := os.Getenv(restartedEnv) != ""
         addr := fmt.Sprintf("127.0.0.1:%d", *port)
-        ln, err := net.Listen("tcp", addr)
+        ln, err := listenLocal(*port, restarted)
         if err != nil {
                 fmt.Println("Could not start on port", *port, "-", err)
                 fmt.Println("Is another copy of the helper already running? Then this one is not needed.")
                 os.Exit(1)
+        }
+        // Remove the previous update's old copy / any leftover staged .update
+        // next to this exe (the old process may still be exiting; best-effort).
+        if exePath, err := os.Executable(); err == nil {
+                exePath, _ = filepath.Abs(exePath)
+                cleanupUpdateLeftoversSoon(exePath)
         }
 
         fmt.Println("==============================================================")
@@ -693,28 +713,42 @@ func main() {
         fmt.Println("")
         fmt.Printf(" Self-test page : http://127.0.0.1:%d\n", *port)
         fmt.Printf(" yt-dlp        : %s (%s)\n", ytDlpVersion(), ytDlpPath())
+        fmt.Println(" Updates       : automatic from GitHub on start (no need to")
+        fmt.Println("                 download the helper again).")
         fmt.Println("")
         fmt.Println(" The tagging site connects to this helper with one click —")
         fmt.Println(" the helper opened the site's connect page for you (in your")
         fmt.Println(" installed Bhakti Grantha Sevā app if you have one, otherwise")
         fmt.Println(" in your browser): press 'Allow & connect helper' and choose")
-        fmt.Println(" Allow once.")
+        fmt.Println(" Allow once. (Only needed the first time on this computer.)")
         fmt.Println(" Close this window when you are done; everything it fetched is")
         fmt.Println(" discarded on exit.")
         fmt.Println("")
         fmt.Printf(" Serving on http://%s (this computer only)\n", addr)
 
+        srv := &http.Server{Handler: mux}
+        serveErr := make(chan error, 1)
+        go func() { serveErr <- srv.Serve(ln) }()
+
         // v1.0.4/1.0.5 — open the site's connect panel for the volunteer:
         // in their installed "Bhakti Grantha Sevā" app window when there is
         // one (v1.0.5), else their default browser. Launched after the
-        // listener is up; -no-browser disables it (scripts).
-        if !*noBrowser {
+        // listener is up; -no-browser disables it (scripts). A restarted
+        // copy (after a self-update) skips it: the site is already open.
+        if !*noBrowser && !restarted {
                 go func() {
                         time.Sleep(350 * time.Millisecond)
                         _ = openSite(connectSiteURL)
                 }()
         }
-        if err := http.Serve(ln, mux); err != nil {
+        // v1.1.0 — background self-update from GitHub Releases. On a newer
+        // release it replaces this exe in place, starts the new copy and
+        // closes srv, which ends Serve cleanly and exits the old process.
+        if !*noUpdate {
+                startSelfUpdateLoop(srv)
+        }
+
+        if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
                 fmt.Println("server stopped:", err)
         }
 }
