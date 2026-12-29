@@ -64,7 +64,7 @@ const (
 
 // appVersion is a var (not a const) so the update end-to-end test can stamp
 // a "newer" build with -ldflags "-X main.appVersion=…".
-var appVersion = "1.2.0"
+var appVersion = "1.3.0"
 
 // activeFetches counts transcript fetches in progress so a self-update
 // restart can wait for them instead of cutting one in half.
@@ -74,11 +74,10 @@ var activeFetches atomic.Int32
 const ytDlpLatestWin = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 const ytDlpLatestUnix = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 
-// Where the helper sends the volunteer on start (v1.0.4): the tagging
-// site's one-time connect panel. Clicking "Allow & connect helper" there
-// lets the browser raise the Local Network Access Allow prompt. Opened in
-// the volunteer's installed "Bhakti Grantha Sevā" app when there is one
-// (v1.0.5, see pwa.go), otherwise in the default browser.
+// The tagging site's one-time connect panel address. Kept for the
+// self-test page's link and for older tests; v1.3.0 NEVER opens a browser,
+// installed app or website by itself - the volunteer opens the app/site
+// they already use and it connects to this helper automatically.
 const connectSiteURL = "https://bhaktigranthaseva.vercel.app/#connect-helper"
 
 // The permanent download link for a new computer (latest release asset).
@@ -671,18 +670,20 @@ func handleStatusPage(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	port := flag.Int("port", defaultPort, "the localhost port to serve on")
-	noBrowser := flag.Bool("no-browser", false, "do not open the tagging site on start")
+	// v1.3.0 - the helper never opens a browser, installed app or website.
+	// -no-browser is kept as an accepted no-op for existing scripts.
+	_ = flag.Bool("no-browser", false, "kept for compatibility (the helper never opens a browser)")
 	noUpdate := flag.Bool("no-update", false, "do not check GitHub for a newer helper on start")
 	noInstall := flag.Bool("no-install", false, "do not ask for a helper folder on first run")
 	flag.Parse()
 
-	// v1.2.0 - first run from Downloads asks the volunteer which folder
-	// the helper should live in, creates <chosen>/BhaktiTranscriptHelper,
-	// copies the helper (and any yt-dlp already downloaded) there, then
-	// starts that copy and exits this one. Every later start sees the
-	// folder marker and goes straight to serving. Headless/script use
-	// (-no-browser / -no-install) skips the prompt.
-	if !*noBrowser && !*noInstall && os.Getenv(restartedEnv) == "" {
+	// v1.2.0/1.3.0 - first run asks which folder the helper should live in
+	// (unless the file already sits in a dedicated helper folder created by
+	// the website's download flow), creates <chosen>/Bhakti Transcript
+	// Helper, copies the helper (and any yt-dlp already downloaded) there,
+	// then starts that copy and exits this one. The install prompt is
+	// independent of -no-browser; only -no-install skips it.
+	if !*noInstall && os.Getenv(restartedEnv) == "" {
 		installed, err := maybeInstallToFolder(func(format string, args ...any) {
 			fmt.Printf(format+"\n", args...)
 		})
@@ -713,16 +714,13 @@ func main() {
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	ln, err := listenLocal(*port, restarted)
 	if err != nil {
-		// v1.1.1 — a second double-click while the helper is already
-		// running used to print "port in use" and exit, leaving the
-		// volunteer staring at a closing window. Now it opens the
-		// tagging site (installed app first, as on start) so the
-		// helper is always a reliable way back to the site.
+		// v1.1.1/v1.3.0 - a second double-click while the helper is
+		// already running exits quietly. It NEVER opens a browser, app
+		// or site; the app/site the volunteer already has open (or opens
+		// themselves) connects to the running helper automatically.
 		if helperAlreadyRunning(*port) {
-			fmt.Println("Bhakti Transcript Helper is already running - opening the tagging site.")
-			if !*noBrowser {
-				_ = openSite(connectSiteURL)
-			}
+			fmt.Println("Bhakti Transcript Helper is already running.")
+			fmt.Println("Open the Bhakti Grantha Seva app or website yourself - it will connect automatically.")
 			return
 		}
 		fmt.Println("Could not start on port", *port, "-", err)
@@ -747,11 +745,11 @@ func main() {
 	fmt.Println(" Updates       : automatic from GitHub on start (no need to")
 	fmt.Println("                 download the helper again).")
 	fmt.Println("")
-	fmt.Println(" The tagging site connects to this helper with one click —")
-	fmt.Println(" the helper opened the site's connect page for you (in your")
-	fmt.Println(" installed Bhakti Grantha Sevā app if you have one, otherwise")
-	fmt.Println(" in your browser): press 'Allow & connect helper' and choose")
-	fmt.Println(" Allow once. (Only needed the first time on this computer.)")
+	fmt.Println(" This helper does NOT open any browser or website.")
+	fmt.Println(" Open the Bhakti Grantha Seva app or website yourself — it")
+	fmt.Println(" finds this helper automatically while this window is open.")
+	fmt.Println(" (The first time, the site may ask you to allow local network")
+	fmt.Println(" access and press 'Allow & connect helper' once.)")
 	fmt.Println(" Close this window when you are done; everything it fetched is")
 	fmt.Println(" discarded on exit.")
 	fmt.Println("")
@@ -761,17 +759,9 @@ func main() {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
-	// v1.0.4/1.0.5 — open the site's connect panel for the volunteer:
-	// in their installed "Bhakti Grantha Sevā" app window when there is
-	// one (v1.0.5), else their default browser. Launched after the
-	// listener is up; -no-browser disables it (scripts). A restarted
-	// copy (after a self-update) skips it: the site is already open.
-	if !*noBrowser && !restarted {
-		go func() {
-			time.Sleep(350 * time.Millisecond)
-			_ = openSite(connectSiteURL)
-		}()
-	}
+	// v1.3.0 — nothing is opened on start: the helper only serves the
+	// localhost API and the app/site the volunteer opens connects to it.
+	_ = restarted
 	// v1.1.0 — background self-update from GitHub Releases. On a newer
 	// release it replaces this exe in place, starts the new copy and
 	// closes srv, which ends Serve cleanly and exits the old process.

@@ -54,9 +54,10 @@ const statusPageHTML = `<!doctype html>
   <div class="row" id="ytdlp">yt-dlp: …</div>
   <button id="test">Run a test fetch (English class video)</button>
   <a class="connect" href="https://bhaktigranthaseva.vercel.app/#connect-helper" target="_blank" rel="noopener">Open the tagging site &amp; connect</a>
-  <p class="note">When the helper starts it opens <strong>Open the tagging site &amp; connect</strong>
-     for you (in your installed Bhakti Grantha Sevā app if you have one, otherwise
-     in your browser). On that page click <strong>Allow &amp; connect helper</strong>, then choose
+  <p class="note">The helper never opens a browser or website by itself. Open the
+     Bhakti Grantha Seva app or website yourself (or click
+     <strong>Open the tagging site &amp; connect</strong> above) — it finds this helper
+     automatically. On that page click <strong>Allow &amp; connect helper</strong>, then choose
      <strong>Allow</strong> when your browser asks (Edge/Chrome call it loopback / local network
      access). That is a one-time step per computer: after it, the site finds the helper
      automatically whenever it is running; phones and other computers are never affected.

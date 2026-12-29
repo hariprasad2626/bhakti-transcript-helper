@@ -1,13 +1,22 @@
-// Phase 83 (helper v1.2.0) - "choose where the helper lives".
+// Phase 83 (helper v1.2.0) + Phase 85 (v1.3.0) - "choose where the helper lives".
 //
-// The org's request (2026-12-29): when the helper file is downloaded,
-// ask the volunteer which folder it should be kept in, create a dedicated
-// folder there, keep the helper (and every file it generates - yt-dlp,
-// updates) together in that folder, and start the helper from there.
-// Double-clicking the helper in that folder then starts everything directly.
+// The org's request (2026-12-29): keep the helper, yt-dlp and every update
+// together in ONE clean folder. The website (Phase 85) already writes the
+// helper straight into "Bhakti Transcript Helper" when the browser supports
+// choosing a folder; this installer is the fallback for browsers that cannot
+// (and the cleanup path for older downloads):
 //
-// The prompt happens once: a marker file inside the dedicated folder tells
-// later starts (and self-updates) that the helper already lives there.
+//   - a first run from Downloads asks for a parent folder (unless
+//     BHAKTI_HELPER_INSTALL_DIR is set),
+//   - creates <chosen>/Bhakti Transcript Helper,
+//   - copies the helper and any already-downloaded yt-dlp there,
+//   - starts that copy and exits,
+//   - the new copy deletes the leftover download files (Downloads stays clean).
+//
+// v1.3.0 - the old hidden marker file (.bhakti-transcript-helper) is GONE.
+// A folder is recognised by its name ("Bhakti Transcript Helper", or the
+// legacy "BhaktiTranscriptHelper"), so the only visible files are the helper
+// itself and yt-dlp. Old marker files are removed on start.
 package main
 
 import (
@@ -24,25 +33,41 @@ import (
 )
 
 const (
-	installFolderName = "BhaktiTranscriptHelper"
-	installMarkerName = ".bhakti-transcript-helper"
+	installFolderName       = "Bhakti Transcript Helper"
+	legacyInstallFolderName = "BhaktiTranscriptHelper"
+	legacyMarkerName        = ".bhakti-transcript-helper"
+
+	installedEnv   = "BHAKTI_HELPER_INSTALLED"
+	removeFilesEnv = "BHAKTI_HELPER_REMOVE_FILES"
 )
 
-// isManagedInstallDir reports whether dir is a helper folder created by
-// this installer (correct name + marker file).
+// isInstallFolderName reports whether name is the helper's dedicated folder
+// (the current friendly name or the v1.2.0 legacy name).
+func isInstallFolderName(name string) bool {
+	return name == installFolderName || name == legacyInstallFolderName
+}
+
+// isManagedInstallDir reports whether dir is a helper folder (created by the
+// website's folder flow or by this installer). No marker file is needed: the
+// folder name itself is the marker.
 func isManagedInstallDir(dir string) bool {
 	clean := filepath.Clean(dir)
-	if filepath.Base(clean) != installFolderName {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(clean, installMarkerName))
-	return err == nil && !info.IsDir()
+	return isInstallFolderName(filepath.Base(clean))
 }
 
 // targetInstallDir is the dedicated subfolder created under the user's
 // chosen parent folder.
 func targetInstallDir(parent string) string {
 	return filepath.Join(strings.TrimSpace(parent), installFolderName)
+}
+
+// cleanupLegacyMarker removes the v1.2.0 marker file from dir, if present
+// (best-effort). v1.3.0 no longer creates it.
+func cleanupLegacyMarker(dir string) {
+	if dir == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(dir, legacyMarkerName))
 }
 
 // copyFile copies src to dst (creating dst's parent) with the given mode.
@@ -66,10 +91,10 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return out.Close()
 }
 
-// prepareInstall creates <parent>/BhaktiTranscriptHelper, puts the helper
+// prepareInstall creates <parent>/Bhakti Transcript Helper, puts the helper
 // executable there (if it is not already there), copies any already
-// downloaded yt-dlp next to it, and writes the marker file. It returns the
-// executable path to launch and the folder path.
+// downloaded yt-dlp next to it, and returns the executable path to launch and
+// the folder path.
 func prepareInstall(parent, exePath string) (string, string, error) {
 	parent = strings.TrimSpace(parent)
 	if parent == "" {
@@ -109,21 +134,124 @@ func prepareInstall(parent, exePath string) (string, string, error) {
 			}
 		}
 	}
-	marker := filepath.Join(dir, installMarkerName)
-	if err := os.WriteFile(marker, []byte("Bhakti Transcript Helper folder\r\n"), 0o644); err != nil {
-		return "", "", fmt.Errorf("writing the folder marker: %w", err)
-	}
+	cleanupLegacyMarker(dir)
 	return target, dir, nil
 }
 
+// isRemovableSourceName whitelists the only files the installer may delete
+// from the original download folder: a helper binary or yt-dlp. Nothing else
+// in Downloads is ever touched.
+func isRemovableSourceName(name string) bool {
+	switch name {
+	case "BhaktiTranscriptHelper.exe",
+		"bhakti-transcript-helper-linux",
+		"bhakti-transcript-helper-linux-arm64",
+		"bhakti-transcript-helper-macos-arm64",
+		"bhakti-transcript-helper-macos-amd64",
+		"yt-dlp.exe",
+		"yt-dlp":
+		return true
+	}
+	return false
+}
+
+// parseRemoveFiles turns the BHAKTI_HELPER_REMOVE_FILES value into the list of
+// safe leftover files to delete. selfPath is never deleted.
+func parseRemoveFiles(raw, selfPath string) []string {
+	selfAbs := ""
+	if selfPath != "" {
+		if abs, err := filepath.Abs(selfPath); err == nil {
+			selfAbs = filepath.Clean(abs)
+		}
+	}
+	var out []string
+	for _, part := range strings.Split(raw, "|") {
+		p := strings.TrimSpace(part)
+		if p == "" || !isRemovableSourceName(filepath.Base(p)) {
+			continue
+		}
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		p = filepath.Clean(p)
+		if selfAbs != "" && strings.EqualFold(p, selfAbs) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// sourceFilesToRemove lists the leftover files in the original download
+// folder that should disappear once the installed copy is running.
+func sourceFilesToRemove(exeAbs, target, srcDir, dstDir string) []string {
+	srcAbs, _ := filepath.Abs(exeAbs)
+	srcAbs = filepath.Clean(srcAbs)
+	tgtAbs, _ := filepath.Abs(target)
+	tgtAbs = filepath.Clean(tgtAbs)
+	if strings.EqualFold(filepath.Clean(srcDir), filepath.Clean(dstDir)) {
+		return nil
+	}
+	var out []string
+	if !strings.EqualFold(srcAbs, tgtAbs) && isRemovableSourceName(filepath.Base(srcAbs)) {
+		out = append(out, srcAbs)
+	}
+	srcYt := filepath.Join(srcDir, ytDlpName())
+	if _, err := os.Stat(srcYt); err == nil {
+		if abs, err := filepath.Abs(srcYt); err == nil {
+			out = append(out, filepath.Clean(abs))
+		}
+	}
+	return out
+}
+
+// removeFilesWithRetry deletes the leftover files, retrying briefly because
+// the original helper may still be exiting on Windows (an exe cannot be
+// deleted while it is still running).
+func removeFilesWithRetry(targets []string, attempts int, delay time.Duration) {
+	for i := 0; i < attempts; i++ {
+		remaining := false
+		for _, p := range targets {
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				remaining = true
+			}
+		}
+		if !remaining {
+			return
+		}
+		time.Sleep(delay)
+	}
+}
+
+// cleanupSourceFilesSoon reads the installer's leftover-file list and removes
+// it in the background. The env var is consumed (unset) so self-update
+// restarts do not repeat it.
+func cleanupSourceFilesSoon() {
+	raw := os.Getenv(removeFilesEnv)
+	if raw == "" {
+		return
+	}
+	_ = os.Unsetenv(removeFilesEnv)
+	self, _ := os.Executable()
+	targets := parseRemoveFiles(raw, self)
+	if len(targets) == 0 {
+		return
+	}
+	go removeFilesWithRetry(targets, 20, 500*time.Millisecond)
+}
+
 // launchInstalled starts the helper copy that lives in the chosen folder.
-func launchInstalled(target string, args []string) error {
+func launchInstalled(target string, args []string, removeFiles []string) error {
 	cmd := exec.Command(target, args...)
 	cmd.Dir = filepath.Dir(target)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(), "BHAKTI_HELPER_INSTALLED=1")
+	env := append(os.Environ(), installedEnv+"=1")
+	if len(removeFiles) > 0 {
+		env = append(env, removeFilesEnv+"="+strings.Join(removeFiles, "|"))
+	}
+	cmd.Env = env
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -148,6 +276,7 @@ func maybeInstallToFolder(logf func(string, ...any)) (bool, error) {
 		return false, nil
 	}
 	if isManagedInstallDir(filepath.Dir(exe)) {
+		cleanupLegacyMarker(filepath.Dir(exe))
 		return false, nil
 	}
 	parent := strings.TrimSpace(os.Getenv("BHAKTI_HELPER_INSTALL_DIR"))
@@ -162,10 +291,12 @@ func maybeInstallToFolder(logf func(string, ...any)) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	removeFiles := sourceFilesToRemove(exe, target, filepath.Dir(exe), dir)
 	logf("Helper folder ready: %s", dir)
 	logf("The helper, yt-dlp and future updates will all stay in this folder.")
-	logf("Opening Bhakti Transcript Helper from that folder...")
-	if err := launchInstalled(target, os.Args[1:]); err != nil {
+	logf("Starting Bhakti Transcript Helper from that folder...")
+	logf("It does not open the site; open the Bhakti Grantha Seva app or website yourself and it will connect automatically.")
+	if err := launchInstalled(target, os.Args[1:], removeFiles); err != nil {
 		return false, err
 	}
 	return true, nil

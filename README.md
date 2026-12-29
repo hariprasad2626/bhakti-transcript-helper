@@ -18,40 +18,48 @@ switched off for computers. Phones and tablets use **only** the cloud
 (summaries served from the server's 24-hour caption cache) and never probe
 the helper.
 
-## For the volunteer
+**Phase 85 testing pilot (29 Dec 2026):** transcript summarization and this
+desktop helper are currently available to **admins and super admins only**
+while the workflow is being tested; volunteers do not see the helper UI or
+get transcript suggestions.
+
+## For the admin tester
 
 ### Windows
 
-1. Download **`BhaktiTranscriptHelper.exe`** —
-   [one click](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe)
-   (or from [Releases](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest)).
-   You can also send a new volunteer the tagging site's connect page:
-   <https://bhaktigranthaseva.vercel.app/#connect-helper> — it has the same
-   download button.
-2. Double-click it. **On first run it asks you to pick a folder** (for example
-   Desktop). It creates `BhaktiTranscriptHelper\` inside that folder, copies
-   itself (and any yt-dlp already downloaded) there, starts that copy, and
-   closes the original. From then on **everything stays in that one folder**:
-   the helper, the official **yt-dlp** (~17 MB, downloaded on first start), and
-   every future update. Use the helper from inside `BhaktiTranscriptHelper\`
-   from now on; you can delete the downloaded copy in Downloads.
-3. When the helper is ready it **opens the tagging site's connect page for you
-   automatically** — in your installed **Bhakti Grantha Seva** app window if you
-   have it (install the site as an app in Edge/Chrome and use that as usual),
-   otherwise in your default browser. Keep the helper window open.
-4. On the page that opened, press **"Allow & connect helper"**, then choose
+1. Open the tagging site's connect panel while signed in as an admin:
+   <https://bhaktigranthaseva.vercel.app/#connect-helper>.
+   In Chrome/Edge (including the installed app) press **"Choose folder &
+   download"**: the website creates a dedicated **`Bhakti Transcript Helper`**
+   folder inside the folder you pick, saves `BhaktiTranscriptHelper.exe`
+   there, and remembers that folder next time (it reports "already
+   downloaded" instead of saving a duplicate).
+   Other browsers, or the direct link
+   [one click](https://github.com/hariprasad2626/bhakti-transcript-helper/releases/latest/download/BhaktiTranscriptHelper.exe),
+   download the exe normally; in that case step 2 creates the folder.
+2. If the exe was downloaded normally, double-click it. **On first run it asks
+   you to pick a folder** (for example Desktop). It creates
+   `Bhakti Transcript Helper\` inside that folder, copies itself (and any
+   yt-dlp already downloaded) there, starts that copy, and closes the
+   original. From then on **everything stays in that one folder**: the helper,
+   the official **yt-dlp** (~17 MB, downloaded on first start), and every
+   future update. No marker file is created — the helper recognises its
+   folder by name (v1.2.0's hidden marker is removed automatically).
+3. The helper **starts silently and never opens a browser, app or website**.
+   Just keep its black window open.
+4. Open the Bhakti Grantha Seva app or website yourself. The first time on a
+   computer press **"Allow & connect helper"** in the helper panel and choose
    **Allow** when the browser asks (Edge/Chrome call it loopback / local
    network access). That is a one-time step per computer; the browser
-   remembers it.
-5. Press **"Continue to the site"** (or sign in if asked) and start tagging.
-   That's all — the website picks the helper up automatically on every later
-   visit while the helper window is open. Close it when done.
+   remembers it. After that the site finds the running helper automatically.
+5. Start tagging. Close the helper window when done; captions stay in memory
+   only and are discarded on exit.
 6. Optional check: open <http://127.0.0.1:8765> and press **"Run a test
    fetch (English class video)"** — green means this computer can fetch the
    org's class captions.
 
-Double-clicking the helper again while it is already running simply brings the
-tagging site / connect page back (installed app first, otherwise the browser).
+Double-clicking the helper again while it is already running just prints that
+it is already running and exits quietly — it never opens a browser or site.
 
 ### macOS (helper v1.2.0+)
 
@@ -68,19 +76,20 @@ tagging site / connect page back (installed app first, otherwise the browser).
    `chmod +x ~/Downloads/bhakti-transcript-helper-macos-arm64 && ~/Downloads/bhakti-transcript-helper-macos-arm64`
    (use the `amd64` file on an Intel Mac).
 3. On first run it shows a macOS folder picker, creates
-   `~/<chosen folder>/BhaktiTranscriptHelper/`, moves itself there together
+   `~/<chosen folder>/Bhakti Transcript Helper/`, copies itself there together
    with yt-dlp and future updates, and starts that copy. **Use the copy inside
-   that folder from then on.**
-4. The helper opens the connect page in your default browser (installed-PWA
-   detection is currently Windows-only), and you press **"Allow & connect
-   helper"** exactly as on Windows.
+   that folder from then on.** (The website's folder-save flow can also save
+   the macOS asset directly into that folder in Chrome/Edge.)
+4. The helper never opens a browser or site. Open the tagging site yourself
+   and press **"Allow & connect helper"** exactly as on Windows.
 
 ### Linux
 
 Download `bhakti-transcript-helper-linux`, `chmod +x` it, and run it from a
 terminal. The first run asks for a folder (via `zenity` or `kdialog` if
-installed; otherwise it keeps running in place), downloads yt-dlp next to
-itself, and opens the connect page with `xdg-open`.
+installed; otherwise it keeps running in place), creates `Bhakti Transcript
+Helper` there, downloads yt-dlp next to itself, and starts serving — it never
+opens a browser or website.
 
 ## Notes
 
@@ -90,10 +99,11 @@ itself, and opens the connect page with `xdg-open`.
   and restarts itself. Nothing to re-download. If the update cannot be
   installed (offline, or a read-only folder), the helper keeps working and
   simply tries again next start.
-- **Lost it or not sure what is wrong?** Open the tagging site on the computer
-  and click the small **monitor icon** next to the Refresh button (desktop
-  only). It shows whether the helper is connected, needs an update, or is not
-  running, and opens the same panel with **Download** / **Try again**.
+- **Lost it or not sure what is wrong?** As an admin, open the tagging site on
+  the computer and click the small **monitor icon** next to the Refresh button
+  (desktop only; hidden for volunteers during the pilot). It shows whether the
+  helper is connected, needs an update, or is not running, and opens the same
+  panel with **Download** / **Try again**.
 - Windows may show a blue "Windows protected your PC" warning the first time
   (the program is unsigned). Click **More info → Run anyway**. On macOS the
   equivalent step is right-click → Open the first time.
@@ -115,6 +125,20 @@ itself, and opens the connect page with `xdg-open`.
 
 ## Changelog
 
+- **1.3.0** — **starts silently + one clean folder.**
+  - The helper **never opens a browser, installed app or website** — not on
+    start and not on a second double-click; it only serves
+    `127.0.0.1:8765` and the open app/site connects to it automatically.
+    `-no-browser` is accepted as a no-op for existing scripts; the first-run
+    folder prompt no longer depends on it (only `-no-install` skips it).
+  - Dedicated folder is now **`Bhakti Transcript Helper`** (friendly name).
+    The v1.2.0 name `BhaktiTranscriptHelper` is still recognised, so existing
+    installations keep working without re-prompting.
+  - The hidden `.bhakti-transcript-helper` marker file is **no longer
+    created**, and an existing one is deleted on start — the folder now shows
+    only the helper and `yt-dlp`. A helper already placed inside the folder
+    by the website's folder-save flow is adopted without re-prompting.
+  - The self-test page no longer claims the helper opens the site for you.
 - **1.2.0** — **one folder for everything + macOS builds + device routing.**
   - First run asks the volunteer which folder to use, creates
     `<chosen>/BhaktiTranscriptHelper/`, copies the helper (and yt-dlp if
